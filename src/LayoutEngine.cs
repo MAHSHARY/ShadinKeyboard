@@ -266,7 +266,9 @@ namespace ShadinKeyboard
             if (!keyMap.ContainsKey(key))
             {
                 if (vkCode == NativeInterop.VK_BACK || vkCode == NativeInterop.VK_RETURN ||
-                    vkCode == NativeInterop.VK_TAB || vkCode == NativeInterop.VK_ESCAPE)
+                    vkCode == NativeInterop.VK_TAB || vkCode == NativeInterop.VK_ESCAPE ||
+                    vkCode == NativeInterop.VK_DELETE ||
+                    (vkCode >= 0x21 && vkCode <= 0x28))
                 {
                     ClearQueue();
                 }

@@ -23,6 +23,7 @@ namespace ShadinKeyboard
         private bool callbackInvoked = false;
         private bool isClosing = false;
         private bool dwmRounded = false;
+        private bool suppressActivationOnShow = false;
 
         public AboutPopupForm()
         {
@@ -73,8 +74,24 @@ namespace ShadinKeyboard
             this.Controls.Add(btnX);
         }
 
+        protected override bool ShowWithoutActivation
+        {
+            get { return suppressActivationOnShow; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeInterop.WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+
         public void ShowWithAnimation()
         {
+            this.suppressActivationOnShow = false;
             this.isClosing = false;
             this.Opacity = 0.0;
             this.Show();
@@ -84,14 +101,15 @@ namespace ShadinKeyboard
 
         /// <summary>
         /// Displays this popup as a centered splash screen (Bijoy-style startup/activation)
-        /// with smooth fade/slide animation, auto-dismiss timer, and reveal callback.
+        /// with smooth fade animation, auto-dismiss timer, and reveal callback.
         /// </summary>
-        public void ShowAsSplash(int durationMs = 1800, Action onClosed = null)
+        public void ShowAsSplash(int durationMs = 1800, Action onClosed = null, bool activateOnShow = true)
         {
             this.StartPosition = FormStartPosition.CenterScreen;
             this.splashClosedCallback = onClosed;
             this.callbackInvoked = false;
             this.isClosing = false;
+            this.suppressActivationOnShow = !activateOnShow;
             this.Opacity = 0.0;
 
             if (durationMs > 0)
@@ -109,8 +127,16 @@ namespace ShadinKeyboard
             }
 
             this.Show();
-            this.BringToFront();
-            this.Activate();
+            if (activateOnShow)
+            {
+                this.BringToFront();
+                this.Activate();
+            }
+            else if (this.IsHandleCreated)
+            {
+                NativeInterop.EnsureTopMostNoActivate(this.Handle);
+            }
+            this.suppressActivationOnShow = false;
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -387,7 +413,7 @@ namespace ShadinKeyboard
                 using (Font verFont = new Font("Segoe UI", 11f, FontStyle.Bold))
                 using (SolidBrush verBrush = new SolidBrush(Color.FromArgb(255, 215, 0)))
                 {
-                    g.DrawString("Version 1.3.2", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
+                    g.DrawString("Version 1.3.3", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
                 }
 
                 using (Font yearFont = new Font("Segoe UI", 10.5f, FontStyle.Regular))

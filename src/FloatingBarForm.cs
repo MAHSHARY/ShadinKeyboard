@@ -48,6 +48,11 @@ namespace ShadinKeyboard
         private bool isIdleDimmed = false;
         private bool manuallyHidden = false;
         private bool autoHiddenForApp = false;
+        private bool isSplashActive = false;
+        private bool suppressActivationOnShow = false;
+        private AboutPopupForm activeSplashForm = null;
+        private Point dragStartScreenPos = Point.Empty;
+        private bool dragInitiated = false;
         private const double IdleDimOpacity = 0.45;
 
         public FloatingBarForm(KeyboardHook keyboardHook, LayoutEngine layoutEngine)
@@ -97,8 +102,7 @@ namespace ShadinKeyboard
                 }
             }
 
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            this.Location = new Point((wa.Width - this.Width) / 2, 10);
+            ResetToTopCenter();
 
             toolTip = new ToolTip
             {
@@ -129,8 +133,7 @@ namespace ShadinKeyboard
                 Cursor = Cursors.Hand
             };
             pnlLogo.Paint += OnPaintLogo;
-            pnlLogo.Click += (s, e) => ShowAboutPopup();
-            pnlLogo.MouseDown += OnDragMouseDown;
+            AttachLogoDragAndClick(pnlLogo);
             toolTip.SetToolTip(pnlLogo, "স্বাধীন পরিচিতি (About Shadin) - ক্লিক করুন");
 
             // 2. Shadin Mini Badge ("স্বা")
@@ -142,8 +145,7 @@ namespace ShadinKeyboard
                 Cursor = Cursors.Hand
             };
             pnlIconBadge.Paint += OnPaintIconBadge;
-            pnlIconBadge.Click += (s, e) => ShowAboutPopup();
-            pnlIconBadge.MouseDown += OnDragMouseDown;
+            AttachLogoDragAndClick(pnlIconBadge);
             toolTip.SetToolTip(pnlIconBadge, "স্বাধীন লোগো (Shadin Logo)");
 
             // 3. Custom Mode Selector Pill (Sleek dark-glass capsule dropdown)
@@ -532,6 +534,42 @@ namespace ShadinKeyboard
             }
         }
 
+        private void AttachLogoDragAndClick(Control ctrl)
+        {
+            ctrl.MouseDown += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    dragStartScreenPos = Cursor.Position;
+                    dragInitiated = false;
+                    ResetIdleTimer();
+                }
+            };
+            ctrl.MouseMove += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left && !dragInitiated)
+                {
+                    Point cur = Cursor.Position;
+                    if (Math.Abs(cur.X - dragStartScreenPos.X) >= 4 || Math.Abs(cur.Y - dragStartScreenPos.Y) >= 4)
+                    {
+                        dragInitiated = true;
+                        NativeInterop.ReleaseCapture();
+                        NativeInterop.SendMessage(this.Handle, NativeInterop.WM_NCLBUTTONDOWN, NativeInterop.HTCAPTION, 0);
+                        ClampToScreen();
+                        ResetIdleTimer();
+                    }
+                }
+            };
+            ctrl.MouseUp += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left && !dragInitiated)
+                {
+                    ShowAboutPopup();
+                }
+                dragInitiated = false;
+            };
+        }
+
         private void OnDragMouseDown(object sender, MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left)
@@ -542,6 +580,13 @@ namespace ShadinKeyboard
                 ClampToScreen();
                 ResetIdleTimer();
             }
+        }
+
+        public void ResetToTopCenter()
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            this.Location = new Point(wa.Left + (wa.Width - this.Width) / 2, wa.Top + 10);
+            ClampToScreen();
         }
 
         public void ClampToScreen()
@@ -580,8 +625,13 @@ namespace ShadinKeyboard
         {
             if (this.IsDisposed) return;
 
+            if (this.Visible && this.WindowState != FormWindowState.Normal)
+            {
+                this.WindowState = FormWindowState.Normal;
+            }
+
             // 1. Desktop / Home-Screen-only visibility
-            if (ShowOnlyOnDesktop && !manuallyHidden && (modeMenu == null || !modeMenu.Visible))
+            if (ShowOnlyOnDesktop && !manuallyHidden && !isSplashActive && (modeMenu == null || !modeMenu.Visible))
             {
                 bool isDesktop = NativeInterop.IsDesktopOrSelfForeground();
                 if (!isDesktop && this.Visible)
@@ -591,7 +641,7 @@ namespace ShadinKeyboard
                     this.Hide();
                     return;
                 }
-                else if (isDesktop && autoHiddenForApp)
+                else if (isDesktop && (autoHiddenForApp || !this.Visible))
                 {
                     autoHiddenForApp = false;
                     ShowWithFade(false);
@@ -666,11 +716,27 @@ namespace ShadinKeyboard
             isIdleDimmed = false;
             lastInteractionUtc = DateTime.UtcNow;
 
+            if (this.WindowState != FormWindowState.Normal)
+            {
+                this.WindowState = FormWindowState.Normal;
+            }
             ClampToScreen();
+            suppressActivationOnShow = !activate;
             this.Opacity = 0.0;
-            this.Show();
-            this.BringToFront();
-            if (activate) this.Activate();
+            if (!this.Visible)
+            {
+                this.Show();
+            }
+            if (activate)
+            {
+                this.BringToFront();
+                this.Activate();
+            }
+            else if (this.IsHandleCreated)
+            {
+                NativeInterop.EnsureTopMostNoActivate(this.Handle);
+            }
+            suppressActivationOnShow = false;
 
             AnimateOpacityTo(1.0);
         }
@@ -711,22 +777,39 @@ namespace ShadinKeyboard
         /// </summary>
         public void ActivateFromTrayOrShortcut()
         {
+            ShowSplashThenRevealBar(true);
+        }
+
+        public void ShowSplashThenRevealBar(bool activate)
+        {
             if (this.InvokeRequired)
             {
-                this.BeginInvoke(new Action(ActivateFromTrayOrShortcut));
+                this.BeginInvoke(new Action(() => ShowSplashThenRevealBar(activate)));
                 return;
             }
 
             manuallyHidden = false;
             autoHiddenForApp = false;
 
-            var splash = new AboutPopupForm();
-            splash.ShowAsSplash(1800, () =>
+            if (activeSplashForm != null && !activeSplashForm.IsDisposed)
             {
-                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                this.Location = new Point((wa.Width - this.Width) / 2, 10);
-                ShowWithFade(true);
-            });
+                if (activate)
+                {
+                    activeSplashForm.BringToFront();
+                    activeSplashForm.Activate();
+                }
+                return;
+            }
+
+            isSplashActive = true;
+            activeSplashForm = new AboutPopupForm();
+            activeSplashForm.ShowAsSplash(1800, () =>
+            {
+                isSplashActive = false;
+                activeSplashForm = null;
+                ResetToTopCenter();
+                ShowWithFade(activate);
+            }, activate);
         }
 
         public void ShowAboutPopup()
@@ -792,9 +875,12 @@ namespace ShadinKeyboard
             {
                 noteManagerForm = new NoteManagerForm();
             }
+            if (noteManagerForm.WindowState == FormWindowState.Minimized)
+                noteManagerForm.WindowState = FormWindowState.Normal;
             noteManagerForm.SelectTab(tabIndex);
             noteManagerForm.Show();
             noteManagerForm.BringToFront();
+            noteManagerForm.Activate();
             noteManagerForm.Focus();
         }
 
@@ -804,9 +890,12 @@ namespace ShadinKeyboard
             {
                 layoutForm = new KeyboardLayoutForm();
             }
+            if (layoutForm.WindowState == FormWindowState.Minimized)
+                layoutForm.WindowState = FormWindowState.Normal;
             layoutForm.SelectTab(tabIndex);
             layoutForm.Show();
             layoutForm.BringToFront();
+            layoutForm.Activate();
             layoutForm.Focus();
         }
 
@@ -821,6 +910,7 @@ namespace ShadinKeyboard
             updaterForm = new UpdaterForm(exitAction, preloadedRelease);
             updaterForm.Show();
             updaterForm.BringToFront();
+            updaterForm.Activate();
             updaterForm.Focus();
         }
 
@@ -950,12 +1040,18 @@ namespace ShadinKeyboard
             return path;
         }
 
+        protected override bool ShowWithoutActivation
+        {
+            get { return suppressActivationOnShow; }
+        }
+
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams cp = base.CreateParams;
                 cp.ClassStyle |= 0x00020000; // Drop shadow
+                cp.ExStyle |= NativeInterop.WS_EX_TOOLWINDOW; // Keep out of Alt+Tab and immune to Win+D minimize
                 return cp;
             }
         }

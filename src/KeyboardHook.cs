@@ -17,6 +17,7 @@ namespace ShadinKeyboard
         public event Action<LayoutMode> ModeChanged;
 
         private bool passThrough = false;
+        private IntPtr lastForegroundHwnd = IntPtr.Zero;
 
         public KeyboardHook(LayoutEngine layoutEngine)
         {
@@ -81,6 +82,7 @@ namespace ShadinKeyboard
 
                     bool isCtrl = NativeInterop.IsCtrlDown();
                     bool isAlt = (hookStruct.flags & 0x20) != 0 || NativeInterop.IsAltDown();
+                    bool isWin = NativeInterop.IsWinDown();
                     bool isShift = NativeInterop.IsShiftDown();
                     bool isCaps = NativeInterop.IsCapsLockOn();
 
@@ -138,9 +140,15 @@ namespace ShadinKeyboard
                         }
                     }
 
+                    IntPtr foreground = NativeInterop.GetForegroundWindow();
+                    if (foreground != lastForegroundHwnd)
+                    {
+                        lastForegroundHwnd = foreground;
+                        engine.ClearQueue();
+                    }
+
                     if (TrackPerWindow)
                     {
-                        IntPtr foreground = NativeInterop.GetForegroundWindow();
                         LayoutMode savedMode;
                         if (foreground != IntPtr.Zero && windowLayouts.TryGetValue(foreground, out savedMode))
                         {
@@ -153,7 +161,7 @@ namespace ShadinKeyboard
                         }
                     }
 
-                    if (engine.CurrentMode != LayoutMode.English && !isCtrl && !isAlt)
+                    if (engine.CurrentMode != LayoutMode.English && !isCtrl && !isAlt && !isWin)
                     {
                         bool handled = engine.ProcessKey(hookStruct.vkCode, isShift, isCaps, (replacement, backspaces) =>
                         {

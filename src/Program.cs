@@ -95,8 +95,7 @@ namespace ShadinKeyboard
 
             var miResetPos = new ToolStripMenuItem("উইন্ডো বার রিসেট (Reset Bar Position)", null, (s, e) =>
             {
-                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                barForm.Location = new Point((wa.Width - barForm.Width) / 2, 10);
+                barForm.ResetToTopCenter();
                 barForm.ShowWithFade(true);
             });
 
@@ -164,24 +163,9 @@ namespace ShadinKeyboard
             // Attach right-click menu on the floating bar
             barForm.ContextMenuStrip = contextMenu;
 
-            if (isStartupLaunch)
-            {
-                // Launched automatically at Windows startup: reveal topbar quietly without stealing focus
-                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                barForm.Location = new Point((wa.Width - barForm.Width) / 2, 10);
-                barForm.ShowWithFade(false);
-            }
-            else
-            {
-                // Normal launch: Show animated Bijoy-style middle splash popup, then reveal the topbar!
-                AboutPopupForm splash = new AboutPopupForm();
-                splash.ShowAsSplash(1800, () =>
-                {
-                    Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                    barForm.Location = new Point((wa.Width - barForm.Width) / 2, 10);
-                    barForm.ShowWithFade(true);
-                });
-            }
+            // Always show animated Bijoy-style center splash popup (on Windows startup & normal launch),
+            // then reveal the sleek floating topbar cleanly.
+            barForm.ShowSplashThenRevealBar(!isStartupLaunch);
 
             StartBackgroundUpdateCheck();
         }

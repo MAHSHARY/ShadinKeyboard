@@ -771,10 +771,8 @@ namespace ShadinKeyboard
             currentNote.Content = txtContent.Text;
             NoteStorage.SaveNote(currentNote);
 
-            int sel = lstNotes.SelectedIndex;
             FilterNotesList();
-            if (sel >= 0 && sel < lstNotes.Items.Count)
-                lstNotes.SelectedIndex = sel;
+            lstNotes.SelectedItem = currentNote;
 
             lblStats.Text = "সংরক্ষিত হয়েছে!   |   " + GetStatsText();
         }
@@ -806,7 +804,12 @@ namespace ShadinKeyboard
             using (var sfd = new SaveFileDialog())
             {
                 sfd.Filter = "Text Files (*.txt)|*.txt|All Files (*.*)|*.*";
-                sfd.FileName = currentNote.Title + ".txt";
+                string safeTitle = string.IsNullOrWhiteSpace(currentNote.Title) ? "ShadinNote" : currentNote.Title;
+                foreach (char bad in Path.GetInvalidFileNameChars())
+                {
+                    safeTitle = safeTitle.Replace(bad, '_');
+                }
+                sfd.FileName = safeTitle + ".txt";
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
                     File.WriteAllText(sfd.FileName, currentNote.Title + "\r\n\r\n" + currentNote.Content, System.Text.Encoding.UTF8);

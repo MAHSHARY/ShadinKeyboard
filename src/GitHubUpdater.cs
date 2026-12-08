@@ -24,7 +24,7 @@ namespace ShadinKeyboard
 
     public static class GitHubUpdater
     {
-        public const string CurrentVersion = "1.3.2";
+        public const string CurrentVersion = "1.3.3";
 
         // Default GitHub repository ("owner/repo"). Can also be changed from the Updater UI.
         public const string DefaultGitHubRepo = "MAHSHARY/ShadinKeyboard";

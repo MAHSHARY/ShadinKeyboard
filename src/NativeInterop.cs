@@ -26,6 +26,17 @@ namespace ShadinKeyboard
         public const int VK_ESCAPE = 0x1B;
         public const int VK_SPACE = 0x20;
         public const int VK_DELETE = 0x2E;
+        public const int VK_LWIN = 0x5B;
+        public const int VK_RWIN = 0x5C;
+
+        public const int GWL_EXSTYLE = -20;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int DWMWA_CLOAKED = 14;
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_SHOWWINDOW = 0x0040;
 
         public const uint INPUT_KEYBOARD = 1;
         public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
@@ -101,6 +112,39 @@ namespace ShadinKeyboard
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int attrValue, int attrSize);
+
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        public static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
@@ -118,41 +162,167 @@ namespace ShadinKeyboard
 
         private static readonly uint CurrentProcessId = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
 
+        private static bool IsWindowCloaked(IntPtr hwnd)
+        {
+            try
+            {
+                int cloaked = 0;
+                if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out cloaked, 4) == 0)
+                {
+                    return cloaked != 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static string GetWindowClassNameSafe(IntPtr hwnd)
+        {
+            System.Text.StringBuilder cls = new System.Text.StringBuilder(256);
+            if (GetClassName(hwnd, cls, cls.Capacity) > 0)
+                return cls.ToString();
+            return string.Empty;
+        }
+
+        private static bool IsShellOrDesktopClass(string name)
+        {
+            return name == "Progman" ||
+                   name == "WorkerW" ||
+                   name == "Shell_TrayWnd" ||
+                   name == "Shell_SecondaryTrayWnd" ||
+                   name == "NotifyIconOverflowWindow" ||
+                   name == "TopLevelWindowForOverflowXamlIsland" ||
+                   name == "TaskListThumbnailWnd";
+        }
+
+        private static bool IsSystemOverlayClass(string name)
+        {
+            return IsShellOrDesktopClass(name) ||
+                   name == "Windows.UI.Core.CoreWindow" ||
+                   name == "ForegroundStaging" ||
+                   name == "ApplicationManager_DesktopShellWindow" ||
+                   name == "EdgeUiInputTopWndClass" ||
+                   name == "DummyDWMListenerWindow" ||
+                   name == "tooltips_class32" ||
+                   name == "#32768";
+        }
+
+        private static bool IsDesktopAboveWindow(IntPtr targetHwnd)
+        {
+            bool desktopAbove = false;
+            EnumWindows(delegate(IntPtr h, IntPtr lParam)
+            {
+                if (h == targetHwnd)
+                {
+                    desktopAbove = false;
+                    return false;
+                }
+                if (!IsWindowVisible(h)) return true;
+
+                string cls = GetWindowClassNameSafe(h);
+                if (cls == "Progman" ||
+                    (cls == "WorkerW" && FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero))
+                {
+                    desktopAbove = true;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+            return desktopAbove;
+        }
+
+        private static bool HasVisibleNormalAppWindowAboveDesktop()
+        {
+            bool foundApp = false;
+            EnumWindows(delegate(IntPtr h, IntPtr lParam)
+            {
+                if (!IsWindowVisible(h)) return true;
+
+                string cls = GetWindowClassNameSafe(h);
+                // If we hit the real Desktop host (Progman or WorkerW owning SHELLDLL_DefView)
+                // before encountering any normal non-minimized app window, Desktop is on top (e.g. Win+D).
+                if (cls == "Progman" ||
+                    (cls == "WorkerW" && FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero))
+                {
+                    foundApp = false;
+                    return false;
+                }
+
+                if (IsIconic(h)) return true;
+                if (IsSystemOverlayClass(cls)) return true;
+
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid == CurrentProcessId) return true;
+
+                if (IsWindowCloaked(h)) return true;
+
+                int exStyle = GetWindowLong(h, GWL_EXSTYLE);
+                if ((exStyle & WS_EX_TOOLWINDOW) != 0) return true;
+
+                if (GetWindowTextLength(h) <= 0) return true;
+
+                RECT rc;
+                if (GetWindowRect(h, out rc))
+                {
+                    int w = rc.Right - rc.Left;
+                    int hgt = rc.Bottom - rc.Top;
+                    if (w < 120 || hgt < 60) return true;
+                }
+
+                foundApp = true;
+                return false;
+            }, IntPtr.Zero);
+
+            return foundApp;
+        }
+
         /// <summary>
-        /// Returns true only when the user is on the Windows Desktop / Shell (or interacting with ShadinKeyboard itself),
-        /// and false when another application (browser, Word, Notepad, etc.) is focused.
+        /// Returns true when the user is on the Windows Desktop / Home Screen
+        /// (including right after minimizing all apps without clicking the desktop)
+        /// or interacting with ShadinKeyboard itself, and false when another app window is visible.
         /// </summary>
         public static bool IsDesktopOrSelfForeground()
         {
             try
             {
                 IntPtr fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero) return true;
-
-                uint pid;
-                GetWindowThreadProcessId(fg, out pid);
-                if (pid == CurrentProcessId) return true;
-
-                System.Text.StringBuilder cls = new System.Text.StringBuilder(256);
-                if (GetClassName(fg, cls, cls.Capacity) > 0)
+                if (fg != IntPtr.Zero)
                 {
-                    string name = cls.ToString();
-                    if (name == "Progman" ||
-                        name == "WorkerW" ||
-                        name == "Shell_TrayWnd" ||
-                        name == "Shell_SecondaryTrayWnd" ||
-                        name == "NotifyIconOverflowWindow" ||
-                        name == "TopLevelWindowForOverflowXamlIsland")
+                    uint pid;
+                    GetWindowThreadProcessId(fg, out pid);
+                    if (pid == CurrentProcessId) return true;
+
+                    string name = GetWindowClassNameSafe(fg);
+                    if (IsShellOrDesktopClass(name)) return true;
+
+                    // If an actual non-system app window is visible, un-minimized, and un-cloaked,
+                    // return false unless Desktop (Progman/WorkerW) sits above it in Z-order (Win+D).
+                    if (!IsSystemOverlayClass(name) && !IsIconic(fg) && IsWindowVisible(fg) && !IsWindowCloaked(fg))
                     {
-                        return true;
+                        return IsDesktopAboveWindow(fg);
                     }
                 }
-                return false;
+
+                // Foreground is null, minimized (IsIconic), hidden, or DWM-cloaked:
+                // check whether any visible non-minimized app window still covers the desktop.
+                return !HasVisibleNormalAppWindowAboveDesktop();
             }
             catch
             {
                 return true;
             }
+        }
+
+        public static void EnsureTopMostNoActivate(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            catch { }
         }
 
         public static void EnableDpiAwareness()
@@ -268,6 +438,14 @@ namespace ShadinKeyboard
         public static bool IsCapsLockOn()
         {
             return (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+        }
+
+        public static bool IsWinDown()
+        {
+            return (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 ||
+                   (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0 ||
+                   (GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+                   (GetKeyState(VK_RWIN) & 0x8000) != 0;
         }
 
         public static void SendUnicodeChar(char c)
