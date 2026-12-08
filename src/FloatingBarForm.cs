@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace ShadinKeyboard
@@ -19,6 +20,7 @@ namespace ShadinKeyboard
 
         public Action OnExitForUpdate { get; set; }
         public bool ShowModeToast { get; set; }
+        public bool ShowOnlyOnDesktop { get; set; }
 
         private Panel pnlGrip;
         private Panel pnlLogo;
@@ -37,8 +39,16 @@ namespace ShadinKeyboard
 
         private bool modePillHovered = false;
         private Timer fadeTimer;
+        private Timer monitorTimer;
         private bool suppressFirstToast = true;
         private bool dwmRounded = false;
+
+        private DateTime modeMenuClosedAt = DateTime.MinValue;
+        private DateTime lastInteractionUtc = DateTime.UtcNow;
+        private bool isIdleDimmed = false;
+        private bool manuallyHidden = false;
+        private bool autoHiddenForApp = false;
+        private const double IdleDimOpacity = 0.45;
 
         public FloatingBarForm(KeyboardHook keyboardHook, LayoutEngine layoutEngine)
         {
@@ -48,8 +58,14 @@ namespace ShadinKeyboard
             hook = keyboardHook;
             engine = layoutEngine;
             ShowModeToast = true;
+            ShowOnlyOnDesktop = true;
 
             InitializeComponent();
+
+            monitorTimer = new Timer();
+            monitorTimer.Interval = 200;
+            monitorTimer.Tick += OnMonitorTick;
+            monitorTimer.Start();
 
             hook.ModeChanged += OnModeChanged;
             UpdateModeDisplay(engine.CurrentMode);
@@ -140,10 +156,20 @@ namespace ShadinKeyboard
                 Cursor = Cursors.Hand
             };
             pnlModePill.Paint += OnPaintModePill;
-            pnlModePill.MouseEnter += (s, e) => { modePillHovered = true; pnlModePill.Invalidate(); };
+            pnlModePill.MouseEnter += (s, e) => { modePillHovered = true; ResetIdleTimer(); pnlModePill.Invalidate(); };
             pnlModePill.MouseLeave += (s, e) => { modePillHovered = false; pnlModePill.Invalidate(); };
             pnlModePill.Click += (s, e) =>
             {
+                if (modeMenu.Visible)
+                {
+                    modeMenu.Close();
+                    return;
+                }
+                if ((DateTime.UtcNow - modeMenuClosedAt).TotalMilliseconds < 300)
+                {
+                    return;
+                }
+                ResetIdleTimer();
                 modeMenu.Show(pnlModePill, new Point(0, pnlModePill.Height + 3));
             };
             toolTip.SetToolTip(pnlModePill, "কীবোর্ড মোড পরিবর্তন করুন (Ctrl+Alt+B)");
@@ -193,7 +219,7 @@ namespace ShadinKeyboard
             btnMinimize.FlatAppearance.MouseDownBackColor = Color.Transparent;
             btnMinimize.FlatAppearance.MouseOverBackColor = Color.Transparent;
             btnMinimize.Paint += OnPaintMinimizeButton;
-            btnMinimize.Click += (s, e) => HideWithFade();
+            btnMinimize.Click += (s, e) => HideManually();
             toolTip.SetToolTip(btnMinimize, "টাস্কবার ট্রে-তে লুকান (Hide to Tray)");
 
             // 7. Sleek Red X Close Button
@@ -209,7 +235,7 @@ namespace ShadinKeyboard
             btnClose.FlatAppearance.MouseDownBackColor = Color.Transparent;
             btnClose.FlatAppearance.MouseOverBackColor = Color.Transparent;
             btnClose.Paint += OnPaintCloseButton;
-            btnClose.Click += (s, e) => HideWithFade();
+            btnClose.Click += (s, e) => HideManually();
             toolTip.SetToolTip(btnClose, "কীবোর্ড লুকান (Hide) - পুনরায় খুলতে ডেস্কটপ বা ট্রে আইকনে ক্লিক করুন");
 
             this.MouseDown += OnDragMouseDown;
@@ -241,6 +267,11 @@ namespace ShadinKeyboard
             modeMenu.Items.Add(miPillUni);
             modeMenu.Items.Add(miPillClassic);
             modeMenu.Items.Add(miPillAvro);
+            modeMenu.Closed += (s, e) =>
+            {
+                modeMenuClosedAt = DateTime.UtcNow;
+                ResetIdleTimer();
+            };
         }
 
         private void OnPaintGrip(object sender, PaintEventArgs e)
@@ -505,59 +536,149 @@ namespace ShadinKeyboard
         {
             if (e.Button == MouseButtons.Left)
             {
+                ResetIdleTimer();
                 NativeInterop.ReleaseCapture();
                 NativeInterop.SendMessage(this.Handle, NativeInterop.WM_NCLBUTTONDOWN, NativeInterop.HTCAPTION, 0);
+                ClampToScreen();
+                ResetIdleTimer();
             }
         }
 
-        public void ShowWithFade(bool activate = true)
+        public void ClampToScreen()
+        {
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            int nx = this.Left;
+            int ny = this.Top;
+            if (nx < wa.Left) nx = wa.Left;
+            if (ny < wa.Top) ny = wa.Top;
+            if (nx + this.Width > wa.Right) nx = wa.Right - this.Width;
+            if (ny + this.Height > wa.Bottom) ny = wa.Bottom - this.Height;
+            if (nx != this.Left || ny != this.Top)
+            {
+                this.Location = new Point(nx, ny);
+            }
+        }
+
+        public void ResetIdleTimer()
+        {
+            lastInteractionUtc = DateTime.UtcNow;
+            if (isIdleDimmed)
+            {
+                isIdleDimmed = false;
+                if (this.Visible) AnimateOpacityTo(1.0);
+            }
+        }
+
+        public void HideManually()
+        {
+            manuallyHidden = true;
+            autoHiddenForApp = false;
+            HideWithFade();
+        }
+
+        private void OnMonitorTick(object sender, EventArgs e)
         {
             if (this.IsDisposed) return;
-            if (fadeTimer != null)
-            {
-                fadeTimer.Stop();
-                fadeTimer.Dispose();
-                fadeTimer = null;
-            }
-            this.Opacity = 0.0;
-            this.Show();
-            this.BringToFront();
-            if (activate) this.Activate();
 
-            fadeTimer = new Timer();
-            fadeTimer.Interval = 15;
-            fadeTimer.Tick += (s, e) =>
+            // 1. Desktop / Home-Screen-only visibility
+            if (ShowOnlyOnDesktop && !manuallyHidden && (modeMenu == null || !modeMenu.Visible))
             {
-                if (this.IsDisposed)
+                bool isDesktop = NativeInterop.IsDesktopOrSelfForeground();
+                if (!isDesktop && this.Visible)
                 {
-                    if (fadeTimer != null) { fadeTimer.Stop(); fadeTimer.Dispose(); fadeTimer = null; }
+                    autoHiddenForApp = true;
+                    StopFadeTimer();
+                    this.Hide();
                     return;
                 }
-                double next = this.Opacity + 0.12;
-                if (next >= 1.0)
+                else if (isDesktop && autoHiddenForApp)
                 {
-                    this.Opacity = 1.0;
-                    fadeTimer.Stop();
-                    fadeTimer.Dispose();
-                    fadeTimer = null;
+                    autoHiddenForApp = false;
+                    ShowWithFade(false);
+                    return;
+                }
+            }
+
+            // 2. Auto-dim opacity after 6 seconds of idle inactivity
+            if (this.Visible)
+            {
+                bool hovering = this.Bounds.Contains(Cursor.Position) || (modeMenu != null && modeMenu.Visible);
+                if (hovering)
+                {
+                    lastInteractionUtc = DateTime.UtcNow;
+                    if (isIdleDimmed)
+                    {
+                        isIdleDimmed = false;
+                        AnimateOpacityTo(1.0);
+                    }
+                }
+                else if (!isIdleDimmed && (DateTime.UtcNow - lastInteractionUtc).TotalSeconds >= 6.0)
+                {
+                    isIdleDimmed = true;
+                    AnimateOpacityTo(IdleDimOpacity);
+                }
+            }
+        }
+
+        private void StopFadeTimer()
+        {
+            if (fadeTimer != null)
+            {
+                try { fadeTimer.Stop(); fadeTimer.Dispose(); } catch { }
+                fadeTimer = null;
+            }
+        }
+
+        private void AnimateOpacityTo(double targetOpacity)
+        {
+            if (this.IsDisposed || !this.Visible) return;
+            StopFadeTimer();
+
+            fadeTimer = new Timer();
+            fadeTimer.Interval = 20;
+            fadeTimer.Tick += (s, e) =>
+            {
+                if (this.IsDisposed || !this.Visible)
+                {
+                    StopFadeTimer();
+                    return;
+                }
+                double diff = targetOpacity - this.Opacity;
+                if (Math.Abs(diff) <= 0.08)
+                {
+                    this.Opacity = targetOpacity;
+                    StopFadeTimer();
                 }
                 else
                 {
-                    this.Opacity = next;
+                    this.Opacity += Math.Sign(diff) * 0.08;
                 }
             };
             fadeTimer.Start();
         }
 
+        public void ShowWithFade(bool activate = true)
+        {
+            if (this.IsDisposed) return;
+            StopFadeTimer();
+            manuallyHidden = false;
+            autoHiddenForApp = false;
+            isIdleDimmed = false;
+            lastInteractionUtc = DateTime.UtcNow;
+
+            ClampToScreen();
+            this.Opacity = 0.0;
+            this.Show();
+            this.BringToFront();
+            if (activate) this.Activate();
+
+            AnimateOpacityTo(1.0);
+        }
+
         public void HideWithFade()
         {
             if (this.IsDisposed || !this.Visible) return;
-            if (fadeTimer != null)
-            {
-                fadeTimer.Stop();
-                fadeTimer.Dispose();
-                fadeTimer = null;
-            }
+            StopFadeTimer();
 
             fadeTimer = new Timer();
             fadeTimer.Interval = 15;
@@ -565,16 +686,14 @@ namespace ShadinKeyboard
             {
                 if (this.IsDisposed)
                 {
-                    if (fadeTimer != null) { fadeTimer.Stop(); fadeTimer.Dispose(); fadeTimer = null; }
+                    StopFadeTimer();
                     return;
                 }
                 double next = this.Opacity - 0.14;
                 if (next <= 0.0)
                 {
                     this.Opacity = 0.0;
-                    fadeTimer.Stop();
-                    fadeTimer.Dispose();
-                    fadeTimer = null;
+                    StopFadeTimer();
                     this.Hide();
                     this.Opacity = 1.0;
                 }
@@ -597,6 +716,9 @@ namespace ShadinKeyboard
                 this.BeginInvoke(new Action(ActivateFromTrayOrShortcut));
                 return;
             }
+
+            manuallyHidden = false;
+            autoHiddenForApp = false;
 
             var splash = new AboutPopupForm();
             splash.ShowAsSplash(1800, () =>
@@ -734,6 +856,12 @@ namespace ShadinKeyboard
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
+            if (monitorTimer != null)
+            {
+                try { monitorTimer.Stop(); monitorTimer.Dispose(); } catch { }
+                monitorTimer = null;
+            }
+            StopFadeTimer();
             try
             {
                 NativeInterop.UnregisterHotKey(this.Handle, 1);
@@ -748,6 +876,26 @@ namespace ShadinKeyboard
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == NativeInterop.WM_MOVING && m.LParam != IntPtr.Zero)
+            {
+                NativeInterop.RECT rc = (NativeInterop.RECT)Marshal.PtrToStructure(m.LParam, typeof(NativeInterop.RECT));
+                int w = rc.Right - rc.Left;
+                int h = rc.Top < rc.Bottom ? (rc.Bottom - rc.Top) : this.Height;
+                Rectangle probe = new Rectangle(rc.Left, rc.Top, w, h);
+                Rectangle wa = Screen.FromRectangle(probe).WorkingArea;
+
+                if (rc.Left < wa.Left) rc.Left = wa.Left;
+                if (rc.Top < wa.Top) rc.Top = wa.Top;
+                if (rc.Left + w > wa.Right) rc.Left = wa.Right - w;
+                if (rc.Top + h > wa.Bottom) rc.Top = wa.Bottom - h;
+                rc.Right = rc.Left + w;
+                rc.Bottom = rc.Top + h;
+
+                Marshal.StructureToPtr(rc, m.LParam, false);
+                m.Result = (IntPtr)1;
+                return;
+            }
+
             if ((uint)m.Msg == NativeInterop.WM_SHADIN_ACTIVATE)
             {
                 ActivateFromTrayOrShortcut();

@@ -25,6 +25,7 @@ namespace ShadinKeyboard
         private ToolStripMenuItem miEnglish;
         private ToolStripMenuItem miAutoStart;
         private ToolStripMenuItem miModeToast;
+        private ToolStripMenuItem miDesktopOnly;
 
         public TrayAppContext(Mutex appMutex, bool isStartupLaunch)
         {
@@ -75,9 +76,20 @@ namespace ShadinKeyboard
             });
             miModeToast.Checked = barForm.ShowModeToast;
 
+            miDesktopOnly = new ToolStripMenuItem("🖥️ শুধু হোম স্ক্রিনে দেখান (Desktop Only)", null, (s, e) =>
+            {
+                miDesktopOnly.Checked = !miDesktopOnly.Checked;
+                barForm.ShowOnlyOnDesktop = miDesktopOnly.Checked;
+                if (!barForm.ShowOnlyOnDesktop && !barForm.Visible)
+                {
+                    barForm.ShowWithFade(false);
+                }
+            });
+            miDesktopOnly.Checked = barForm.ShowOnlyOnDesktop;
+
             var miShowBar = new ToolStripMenuItem("উইন্ডো বার প্রদর্শন / লুকান (Toggle Bar)", null, (s, e) =>
             {
-                if (barForm.Visible) barForm.HideWithFade();
+                if (barForm.Visible) barForm.HideManually();
                 else barForm.ActivateFromTrayOrShortcut();
             });
 
@@ -105,6 +117,7 @@ namespace ShadinKeyboard
             contextMenu.Items.Add(miSep2);
             contextMenu.Items.Add(miAutoStart);
             contextMenu.Items.Add(miModeToast);
+            contextMenu.Items.Add(miDesktopOnly);
             contextMenu.Items.Add(miShowBar);
             contextMenu.Items.Add(miResetPos);
             contextMenu.Items.Add(miExit);
@@ -139,7 +152,7 @@ namespace ShadinKeyboard
             };
             trayIcon.DoubleClick += (s, e) =>
             {
-                if (barForm.Visible) barForm.HideWithFade();
+                if (barForm.Visible) barForm.HideManually();
                 else barForm.ActivateFromTrayOrShortcut();
             };
 

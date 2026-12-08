@@ -12,6 +12,7 @@ namespace ShadinKeyboard
         public const int WM_SYSKEYUP = 0x0105;
 
         public const int WM_NCLBUTTONDOWN = 0x00A1;
+        public const int WM_MOVING = 0x0216;
         public const int HTCAPTION = 2;
 
         public const int VK_BACK = 0x08;
@@ -99,6 +100,60 @@ namespace ShadinKeyboard
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        private static readonly uint CurrentProcessId = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+
+        /// <summary>
+        /// Returns true only when the user is on the Windows Desktop / Shell (or interacting with ShadinKeyboard itself),
+        /// and false when another application (browser, Word, Notepad, etc.) is focused.
+        /// </summary>
+        public static bool IsDesktopOrSelfForeground()
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return true;
+
+                uint pid;
+                GetWindowThreadProcessId(fg, out pid);
+                if (pid == CurrentProcessId) return true;
+
+                System.Text.StringBuilder cls = new System.Text.StringBuilder(256);
+                if (GetClassName(fg, cls, cls.Capacity) > 0)
+                {
+                    string name = cls.ToString();
+                    if (name == "Progman" ||
+                        name == "WorkerW" ||
+                        name == "Shell_TrayWnd" ||
+                        name == "Shell_SecondaryTrayWnd" ||
+                        name == "NotifyIconOverflowWindow" ||
+                        name == "TopLevelWindowForOverflowXamlIsland")
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
+        }
 
         public static void EnableDpiAwareness()
         {
