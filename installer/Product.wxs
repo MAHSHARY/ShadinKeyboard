@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product Id="*" 
+             Name="Shadin Keyboard" 
+             Language="1033" 
+             Codepage="65001"
+             Version="1.1.0" 
+             Manufacturer="Sheikh Mahshary Shihab" 
+             UpgradeCode="87A24C9E-7582-4E5F-B5A1-90F3B4A6C789">
+        
+        <Package InstallerVersion="200" 
+                 Compressed="yes" 
+                 InstallScope="perUser" 
+                 InstallPrivileges="limited"
+                 Description="Shadin Keyboard Installer"
+                 Comments="Modern Bengali Input Method and Note Manager for Windows" />
+
+        <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <Icon Id="AppIcon" SourceFile="..\assets\app.ico" />
+        <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+        <Property Id="ARPHELPLINK" Value="https://github.com/MAHSHARY/ShadinKeyboard" />
+
+        <!-- Branded Installer Banners (Shadin Keyboard Logo on Left & Top) -->
+        <WixVariable Id="WixUIDialogBmp" Value="..\assets\wix_dialog_banner.bmp" />
+        <WixVariable Id="WixUIBannerBmp" Value="..\assets\wix_top_banner.bmp" />
+
+        <!-- User-selectable Install Location Dialog (WixUI_InstallDir) & Launch on Finish -->
+        <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Shadin Keyboard" />
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+        <UIRef Id="WixUI_InstallDir" />
+        <CustomAction Id="LaunchApplication"
+                      FileKey="ShadinExe"
+                      ExeCommand=""
+                      Return="asyncNoWait" />
+        <UI>
+            <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg">NOT Installed</Publish>
+            <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
+            <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1</Publish>
+        </UI>
+
+        <!-- Custom Action to kill running instance before uninstall so files are never locked -->
+        <CustomAction Id="KillRunningApp" 
+                      Directory="TARGETDIR" 
+                      ExeCommand="&quot;[SystemFolder]taskkill.exe&quot; /F /IM ShadinKeyboard.exe" 
+                      Execute="immediate" 
+                      Return="ignore" />
+
+        <!-- Custom Action to cleanly delete desktop shortcuts on uninstall -->
+        <CustomAction Id="CleanupDesktopShortcut" 
+                      Directory="TARGETDIR" 
+                      ExeCommand="&quot;[SystemFolder]cmd.exe&quot; /c del /f /q &quot;[DesktopFolder]Shadin Keyboard.lnk&quot;" 
+                      Execute="immediate" 
+                      Return="ignore" />
+
+        <InstallExecuteSequence>
+            <Custom Action="KillRunningApp" Before="InstallValidate">1</Custom>
+            <Custom Action="CleanupDesktopShortcut" Before="InstallValidate">REMOVE="ALL"</Custom>
+        </InstallExecuteSequence>
+
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="LocalAppDataFolder">
+                <Directory Id="ProgramsFolder" Name="Programs">
+                    <Directory Id="INSTALLFOLDER" Name="Shadin Keyboard" />
+                </Directory>
+            </Directory>
+            <Directory Id="ProgramMenuFolder">
+                <Directory Id="ApplicationProgramsFolder" Name="Shadin Keyboard" />
+            </Directory>
+            <Directory Id="DesktopFolder" Name="Desktop" />
+        </Directory>
+
+        <DirectoryRef Id="INSTALLFOLDER">
+            <Component Id="MainExecutable" Guid="3F8A2B1C-4D5E-6F7A-8B9C-0D1E2F3A4B5C">
+                <File Id="ShadinExe" 
+                      Source="..\ShadinKeyboard.exe" 
+                      KeyPath="yes" 
+                      Checksum="yes" />
+                <File Id="AppIconFile" 
+                      Source="..\assets\app.ico" />
+                <File Id="HindBold" 
+                      Source="..\assets\HindSiliguri-Bold.ttf" />
+                <File Id="HindReg" 
+                      Source="..\assets\HindSiliguri-Regular.ttf" />
+                <RemoveFile Id="RemoveAppExe" Name="ShadinKeyboard.exe" On="uninstall" />
+                <RemoveFile Id="RemoveAppIcon" Name="app.ico" On="uninstall" />
+                <RemoveFile Id="RemoveHindBold" Name="HindSiliguri-Bold.ttf" On="uninstall" />
+                <RemoveFile Id="RemoveHindReg" Name="HindSiliguri-Regular.ttf" On="uninstall" />
+                <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+                <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+                <RegistryValue Root="HKCU" Key="Software\ShadinKeyboard" Name="appInstalled" Type="integer" Value="1" />
+            </Component>
+        </DirectoryRef>
+
+        <DirectoryRef Id="ApplicationProgramsFolder">
+            <Component Id="ApplicationShortcut" Guid="7C8D9E0F-1A2B-3C4D-5E6F-7A8B9C0D1E2F">
+                <Shortcut Id="ApplicationStartMenuShortcut"
+                          Name="Shadin Keyboard"
+                          Description="Shadin Keyboard - Bangla Input and Notes"
+                          Target="[INSTALLFOLDER]ShadinKeyboard.exe"
+                          WorkingDirectory="INSTALLFOLDER"
+                          Icon="AppIcon" />
+                <RemoveFile Id="RemoveStartMenuShortcut" Name="Shadin Keyboard.lnk" On="uninstall" />
+                <RemoveFolder Id="CleanUpShortCut" Directory="ApplicationProgramsFolder" On="uninstall" />
+                <RegistryValue Root="HKCU" Key="Software\ShadinKeyboard" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <DirectoryRef Id="DesktopFolder">
+            <Component Id="DesktopShortcutComponent" Guid="5A6B7C8D-9E0F-1A2B-3C4D-5E6F7A8B9C0D">
+                <Shortcut Id="ApplicationDesktopShortcut"
+                          Name="Shadin Keyboard"
+                          Description="Shadin Keyboard"
+                          Target="[INSTALLFOLDER]ShadinKeyboard.exe"
+                          WorkingDirectory="INSTALLFOLDER"
+                          Icon="AppIcon" />
+                <RemoveFile Id="RemoveDesktopShortcut" Name="Shadin Keyboard.lnk" Directory="DesktopFolder" On="uninstall" />
+                <RegistryValue Root="HKCU" Key="Software\ShadinKeyboard" Name="desktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <Feature Id="ProductFeature" Title="Shadin Keyboard" Level="1">
+            <ComponentRef Id="MainExecutable" />
+            <ComponentRef Id="ApplicationShortcut" />
+            <ComponentRef Id="DesktopShortcutComponent" />
+        </Feature>
+    </Product>
+</Wix>

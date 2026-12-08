@@ -1,0 +1,73 @@
+name: Build and Sign Shadin Keyboard
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure WiX Toolset v3 is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\WiX Toolset v3.11\bin\candle.exe") -and -not ($env:WIX -and (Test-Path "$($env:WIX)bin\candle.exe"))) {
+            choco install wixtoolset -y --no-progress
+          }
+
+      - name: Build ShadinKeyboard.exe and ShadinKeyboard_Setup.msi
+        shell: cmd
+        run: |
+          call build.bat
+          call build_msi.bat
+
+      - name: Stage unsigned artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-unsigned | Out-Null
+          Copy-Item ShadinKeyboard.exe dist-unsigned\
+          Copy-Item ShadinKeyboard_Setup.msi dist-unsigned\
+
+      - name: Upload unsigned build artifacts
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadin-keyboard-unsigned
+          path: dist-unsigned\
+
+      - name: Submit to SignPath for Free Open-Source Signing
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: default
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist-signed
+
+      - name: Upload signed artifacts
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadin-keyboard-signed
+          path: dist-signed\
+
+      - name: Publish GitHub Release (on tag push v*)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ShadinKeyboard_Setup.msi
+            ShadinKeyboard.exe

@@ -1,0 +1,22 @@
+# Build outputs & installer artifacts
+*.exe
+*.msi
+*.wixobj
+*.wixpdb
+dist-unsigned/
+dist-signed/
+tools/
+
+# Temporary / verification images
+assets/*_verify.png
+assets/test_*.png
+assets/Bijoy_Keyboard_Layout.png
+assets/app_icon_preview.png
+assets/splash_bg.png
+assets/topbar_logo.png
+
+# User / IDE files
+.vs/
+*.user
+*.suo
+*.log
