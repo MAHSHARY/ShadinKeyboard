@@ -38,7 +38,16 @@ ReplaceCondition "VerifyReadyDlg" "InstallNoShield" "Default" "NOT Installed AND
 ReplaceCondition "VerifyReadyDlg" "InstallTitle" "Show" "NOT Installed AND NOT WIX_UPGRADE_DETECTED"
 ReplaceCondition "VerifyReadyDlg" "InstallText" "Show" "NOT Installed AND NOT WIX_UPGRADE_DETECTED"
 
+ExecSql "INSERT INTO ControlCondition (Dialog_, Control_, Action, Condition) VALUES ('VerifyReadyDlg', 'Update', 'Default', 'WixUI_InstallMode = ""Update""')"
+ExecSql "INSERT INTO ControlCondition (Dialog_, Control_, Action, Condition) VALUES ('VerifyReadyDlg', 'UpdateNoShield', 'Default', 'WixUI_InstallMode = ""Update""')"
+
 ExecSql "UPDATE Control SET Text = 'Click Update to update [ProductName] on your computer. Click Back to return, or Cancel to exit.' WHERE Dialog_ = 'VerifyReadyDlg' AND Control = 'UpdateText'"
+
+# 3. ProgressDlg: hide Installing title & text when updating so they never overlap Updating title & text
+ReplaceCondition "ProgressDlg" "TitleInstalling" "Show" "NOT WIX_UPGRADE_DETECTED AND (NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH))"
+ReplaceCondition "ProgressDlg" "TextInstalling" "Show" "NOT WIX_UPGRADE_DETECTED AND (NOT Installed OR (Installed AND (RESUME OR Preselected) AND NOT PATCH))"
+ReplaceCondition "ProgressDlg" "TitleInstalling" "Hide" "WIX_UPGRADE_DETECTED"
+ReplaceCondition "ProgressDlg" "TextInstalling" "Hide" "WIX_UPGRADE_DETECTED"
 
 $db.Commit()
 [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null

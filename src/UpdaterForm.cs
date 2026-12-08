@@ -66,7 +66,7 @@ namespace ShadinKeyboard
             var pnlBadge = new Panel
             {
                 Location = new Point(20, 16),
-                Size = new Size(44, 44),
+                Size = new Size(46, 46),
                 BackColor = Color.Transparent
             };
             pnlBadge.Paint += OnPaintBadge;
@@ -74,10 +74,12 @@ namespace ShadinKeyboard
             var lblTitle = new Label
             {
                 Text = "সফটওয়্যার আপডেট",
-                Font = BengaliFontHelper.GetFont(13.5f, FontStyle.Bold),
+                Font = BengaliFontHelper.GetFont(13f, FontStyle.Bold),
                 ForeColor = Color.White,
-                Location = new Point(74, 14),
-                AutoSize = true
+                BackColor = Color.Transparent,
+                Location = new Point(76, 12),
+                Size = new Size(325, 28),
+                AutoSize = false
             };
 
             var lblCurVer = new Label
@@ -85,8 +87,10 @@ namespace ShadinKeyboard
                 Text = "বর্তমান ভার্সন: " + GitHubUpdater.CurrentVersion,
                 Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(148, 226, 213),
-                Location = new Point(74, 40),
-                AutoSize = true
+                BackColor = Color.Transparent,
+                Location = new Point(76, 43),
+                Size = new Size(325, 24),
+                AutoSize = false
             };
 
             lblStatus = new Label
@@ -94,7 +98,7 @@ namespace ShadinKeyboard
                 Text = "নতুন আপডেট খোঁজা হচ্ছে...",
                 Font = BengaliFontHelper.GetFont(10f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(220, 232, 250),
-                Location = new Point(20, 74),
+                Location = new Point(20, 78),
                 Size = new Size(376, 36)
             };
 
@@ -103,8 +107,8 @@ namespace ShadinKeyboard
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Location = new Point(20, 114),
-                Size = new Size(376, 98),
+                Location = new Point(20, 118),
+                Size = new Size(376, 96),
                 BackColor = Color.FromArgb(26, 32, 46),
                 ForeColor = Color.FromArgb(205, 215, 235),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -244,9 +248,7 @@ namespace ShadinKeyboard
             {
                 lblStatus.ForeColor = Color.FromArgb(140, 240, 175);
                 lblStatus.Text = "নতুন ভার্সন পাওয়া গেছে: " + info.TagName;
-                txtNotes.Text = string.IsNullOrEmpty(info.ReleaseNotes)
-                    ? "নতুন সংস্করণে উন্নতি ও বাগ ফিক্স যুক্ত করা হয়েছে।"
-                    : info.ReleaseNotes;
+                txtNotes.Text = FormatNotes(info.ReleaseNotes, "নতুন সংস্করণে উন্নতি ও বাগ ফিক্স যুক্ত করা হয়েছে।");
                 btnAction.Text = "এখনই আপডেট করুন";
                 btnAction.BackColor = Color.FromArgb(0, 160, 115);
             }
@@ -254,12 +256,22 @@ namespace ShadinKeyboard
             {
                 lblStatus.ForeColor = Color.FromArgb(148, 226, 213);
                 lblStatus.Text = "আপনি সর্বশেষ ভার্সন (" + GitHubUpdater.CurrentVersion + ") ব্যবহার করছেন।";
-                txtNotes.Text = string.IsNullOrEmpty(info.ReleaseNotes)
-                    ? "কোনো নতুন আপডেট নেই।"
-                    : info.ReleaseNotes;
+                txtNotes.Text = FormatNotes(info.ReleaseNotes, "কোনো নতুন আপডেট নেই। আপনার সফটওয়্যারটি আপ-টু-ডেট রয়েছে।");
                 btnAction.Text = "বন্ধ করুন";
                 btnAction.BackColor = Color.FromArgb(52, 62, 84);
             }
+            txtNotes.SelectionLength = 0;
+        }
+
+        private static string FormatNotes(string raw, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            string clean = raw.Replace("**", "").Trim();
+            if (clean.StartsWith("Full Changelog:", StringComparison.OrdinalIgnoreCase))
+            {
+                return fallback + "\r\n\r\n" + clean;
+            }
+            return clean;
         }
 
         private void OnActionClick(object sender, EventArgs e)
