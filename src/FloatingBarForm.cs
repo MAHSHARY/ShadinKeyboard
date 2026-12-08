@@ -272,7 +272,8 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                RectangleF rect = new RectangleF(0, 0, pnlLogo.Width, pnlLogo.Height);
+                // Compensate for Hind Siliguri's extra bottom descent so visual center aligns at y=20
+                RectangleF rect = new RectangleF(0, 5.5f, pnlLogo.Width, pnlLogo.Height);
                 using (SolidBrush redBrush = new SolidBrush(Color.FromArgb(255, 82, 82)))
                 {
                     g.DrawString("স্বাধীন", font, redBrush, rect, sf);
@@ -299,7 +300,7 @@ namespace ShadinKeyboard
                 g.DrawPath(gold, path);
             }
 
-            using (Font f = BengaliFontHelper.GetFont(8.2f, FontStyle.Bold))
+            using (Font f = BengaliFontHelper.GetFont(8.5f, FontStyle.Bold))
             using (StringFormat sf = new StringFormat
             {
                 Alignment = StringAlignment.Center,
@@ -307,7 +308,7 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                g.DrawString("স্বা", f, Brushes.White, new RectangleF(r.X, r.Y - 0.5f, r.Width, r.Height), sf);
+                g.DrawString("স্বা", f, Brushes.White, new RectangleF(r.X, r.Y + 2.5f, r.Width, r.Height), sf);
             }
         }
 
@@ -359,7 +360,7 @@ namespace ShadinKeyboard
                 g.FillEllipse(dotBrush, 9, 8.5f, 8.5f, 8.5f);
             }
 
-            // Mode Text
+            // Mode Text (vertical offset adjusted for Hind Siliguri baseline)
             using (Font f = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold))
             using (SolidBrush txtBrush = new SolidBrush(Color.White))
             using (StringFormat sf = new StringFormat
@@ -369,7 +370,7 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                g.DrawString(label, f, txtBrush, new RectangleF(22, 0, pnlModePill.Width - 38, pnlModePill.Height), sf);
+                g.DrawString(label, f, txtBrush, new RectangleF(22, 3.5f, pnlModePill.Width - 38, pnlModePill.Height), sf);
             }
 
             // Down Chevron
