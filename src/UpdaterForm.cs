@@ -1,6 +1,6 @@
 using System;
-using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
@@ -10,13 +10,11 @@ namespace ShadinKeyboard
     public class UpdaterForm : Form
     {
         private readonly Action exitAppCallback;
-        private TextBox txtRepo;
         private Label lblStatus;
         private TextBox txtNotes;
         private ProgressBar progressBar;
         private Button btnCheck;
-        private Button btnUpdate;
-        private Button btnOpenGitHub;
+        private Button btnAction;
 
         private ReleaseInfo latestRelease;
         private bool isBusy = false;
@@ -39,12 +37,13 @@ namespace ShadinKeyboard
 
         private void InitializeComponent()
         {
-            this.Text = "স্বাধীন কীবোর্ড — সফটওয়্যার আপডেটার (GitHub Updater)";
-            this.Size = new Size(540, 430);
+            this.Text = "সফটওয়্যার আপডেট — স্বাধীন কীবোর্ড";
+            this.Size = new Size(430, 320);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
+            this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(20, 24, 34);
+            this.BackColor = Color.FromArgb(18, 22, 32);
             this.ForeColor = Color.White;
             this.TopMost = true;
 
@@ -63,115 +62,73 @@ namespace ShadinKeyboard
                 }
             }
 
-            // Header
-            var lblHeader = new Label
+            // Mini Brand Badge
+            var pnlBadge = new Panel
             {
-                Text = "স্বাধীন কীবোর্ড আপডেটার (GitHub Releases)",
-                Font = BengaliFontHelper.GetFont(13f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(148, 226, 213),
-                Location = new Point(18, 14),
+                Location = new Point(20, 16),
+                Size = new Size(44, 44),
+                BackColor = Color.Transparent
+            };
+            pnlBadge.Paint += OnPaintBadge;
+
+            var lblTitle = new Label
+            {
+                Text = "সফটওয়্যার আপডেট",
+                Font = BengaliFontHelper.GetFont(13.5f, FontStyle.Bold),
+                ForeColor = Color.White,
+                Location = new Point(74, 14),
                 AutoSize = true
             };
 
             var lblCurVer = new Label
             {
-                Text = "বর্তমান ভার্সন:  Version " + GitHubUpdater.CurrentVersion,
-                Font = BengaliFontHelper.GetFont(10f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(255, 215, 0),
-                Location = new Point(18, 44),
+                Text = "বর্তমান ভার্সন: " + GitHubUpdater.CurrentVersion,
+                Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(148, 226, 213),
+                Location = new Point(74, 40),
                 AutoSize = true
             };
 
-            // Repo configuration row
-            var lblRepo = new Label
-            {
-                Text = "GitHub Repo:",
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(185, 200, 225),
-                Location = new Point(18, 76),
-                AutoSize = true
-            };
-
-            txtRepo = new TextBox
-            {
-                Text = GitHubUpdater.GetConfiguredRepo(),
-                Location = new Point(112, 73),
-                Width = 305,
-                BackColor = Color.FromArgb(34, 40, 56),
-                ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 9.5f)
-            };
-
-            var btnSaveRepo = new Button
-            {
-                Text = "সেভ",
-                Location = new Point(424, 72),
-                Size = new Size(80, 25),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(48, 62, 88),
-                ForeColor = Color.White,
-                Font = BengaliFontHelper.GetFont(9f, FontStyle.Bold),
-                Cursor = Cursors.Hand
-            };
-            btnSaveRepo.FlatAppearance.BorderSize = 0;
-            btnSaveRepo.Click += (s, e) =>
-            {
-                try
-                {
-                    string saved = GitHubUpdater.SaveConfiguredRepo(txtRepo.Text);
-                    txtRepo.Text = saved;
-                    StartCheckAsync();
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, ex.Message, "স্বাধীন কীবোর্ড", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-            };
-
-            // Status label
             lblStatus = new Label
             {
-                Text = "GitHub থেকে আপডেট খোঁজা হচ্ছে...",
+                Text = "নতুন আপডেট খোঁজা হচ্ছে...",
                 Font = BengaliFontHelper.GetFont(10f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(220, 232, 250),
-                Location = new Point(18, 110),
-                Size = new Size(486, 40)
+                Location = new Point(20, 74),
+                Size = new Size(376, 36)
             };
 
-            // Release Notes box
             txtNotes = new TextBox
             {
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Location = new Point(18, 154),
-                Size = new Size(486, 155),
-                BackColor = Color.FromArgb(28, 34, 48),
-                ForeColor = Color.FromArgb(215, 225, 240),
+                Location = new Point(20, 114),
+                Size = new Size(376, 98),
+                BackColor = Color.FromArgb(26, 32, 46),
+                ForeColor = Color.FromArgb(205, 215, 235),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Regular),
-                Text = "রিলিজ নোট এখানে প্রদর্শিত হবে..."
+                Text = "অপেক্ষা করুন..."
             };
 
-            // Progress bar
             progressBar = new ProgressBar
             {
-                Location = new Point(18, 320),
-                Size = new Size(486, 18),
+                Location = new Point(20, 222),
+                Size = new Size(376, 10),
                 Minimum = 0,
                 Maximum = 100,
-                Value = 0
+                Value = 0,
+                Visible = false
             };
 
-            // Action Buttons
             btnCheck = new Button
             {
-                Text = "আবার চেক করুন",
-                Location = new Point(18, 348),
-                Size = new Size(135, 34),
+                Text = "পুনরায় চেক",
+                Location = new Point(20, 240),
+                Size = new Size(124, 34),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(46, 62, 90),
+                BackColor = Color.FromArgb(40, 50, 72),
                 ForeColor = Color.White,
                 Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold),
                 Cursor = Cursors.Hand
@@ -179,52 +136,68 @@ namespace ShadinKeyboard
             btnCheck.FlatAppearance.BorderSize = 0;
             btnCheck.Click += (s, e) => StartCheckAsync();
 
-            btnOpenGitHub = new Button
+            btnAction = new Button
             {
-                Text = "GitHub পেজ",
-                Location = new Point(161, 348),
-                Size = new Size(115, 34),
+                Text = "বন্ধ করুন",
+                Location = new Point(242, 240),
+                Size = new Size(154, 34),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(52, 58, 76),
+                BackColor = Color.FromArgb(52, 62, 84),
                 ForeColor = Color.White,
                 Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold),
                 Cursor = Cursors.Hand
             };
-            btnOpenGitHub.FlatAppearance.BorderSize = 0;
-            btnOpenGitHub.Click += (s, e) =>
-            {
-                string url = (latestRelease != null && !string.IsNullOrEmpty(latestRelease.HtmlUrl))
-                    ? latestRelease.HtmlUrl
-                    : "https://github.com/" + GitHubUpdater.GetConfiguredRepo() + "/releases";
-                try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch { }
-            };
+            btnAction.FlatAppearance.BorderSize = 0;
+            btnAction.Click += OnActionClick;
 
-            btnUpdate = new Button
-            {
-                Text = "ডাউনলোড ও আপডেট করুন",
-                Location = new Point(284, 348),
-                Size = new Size(220, 34),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(0, 155, 110),
-                ForeColor = Color.White,
-                Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold),
-                Enabled = false,
-                Cursor = Cursors.Hand
-            };
-            btnUpdate.FlatAppearance.BorderSize = 0;
-            btnUpdate.Click += (s, e) => StartDownloadAndInstall();
-
-            this.Controls.Add(lblHeader);
+            this.Controls.Add(pnlBadge);
+            this.Controls.Add(lblTitle);
             this.Controls.Add(lblCurVer);
-            this.Controls.Add(lblRepo);
-            this.Controls.Add(txtRepo);
-            this.Controls.Add(btnSaveRepo);
             this.Controls.Add(lblStatus);
             this.Controls.Add(txtNotes);
             this.Controls.Add(progressBar);
             this.Controls.Add(btnCheck);
-            this.Controls.Add(btnOpenGitHub);
-            this.Controls.Add(btnUpdate);
+            this.Controls.Add(btnAction);
+            this.Shown += (s, e) => { txtNotes.SelectionLength = 0; btnAction.Focus(); };
+        }
+
+        private void OnPaintBadge(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+            RectangleF r = new RectangleF(1, 1, 41, 41);
+            using (GraphicsPath p = new GraphicsPath())
+            {
+                float d = 20f;
+                p.AddArc(r.X, r.Y, d, d, 180, 90);
+                p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                p.CloseFigure();
+
+                using (LinearGradientBrush b = new LinearGradientBrush(r,
+                    Color.FromArgb(13, 71, 161),
+                    Color.FromArgb(0, 175, 145),
+                    45f))
+                using (Pen gold = new Pen(Color.FromArgb(255, 215, 0), 1.6f))
+                {
+                    g.FillPath(b, p);
+                    g.DrawPath(gold, p);
+                }
+            }
+
+            using (Font f = BengaliFontHelper.GetFont(17f, FontStyle.Bold))
+            using (StringFormat sf = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoClip
+            })
+            {
+                g.DrawString("স্বা", f, Brushes.White, r, sf);
+            }
         }
 
         private void StartCheckAsync()
@@ -232,10 +205,13 @@ namespace ShadinKeyboard
             if (isBusy) return;
             isBusy = true;
             btnCheck.Enabled = false;
-            btnUpdate.Enabled = false;
+            progressBar.Visible = false;
             progressBar.Value = 0;
+            btnAction.Text = "বন্ধ করুন";
+            btnAction.BackColor = Color.FromArgb(52, 62, 84);
             lblStatus.ForeColor = Color.FromArgb(200, 220, 245);
-            lblStatus.Text = "GitHub (" + GitHubUpdater.GetConfiguredRepo() + ") থেকে আপডেট চেক করা হচ্ছে...";
+            lblStatus.Text = "নতুন আপডেট খোঁজা হচ্ছে...";
+            txtNotes.Text = "সার্ভারের সাথে সংযোগ করা হচ্ছে...";
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -256,30 +232,45 @@ namespace ShadinKeyboard
 
             if (!string.IsNullOrEmpty(info.ErrorMessage))
             {
-                lblStatus.ForeColor = Color.FromArgb(255, 160, 160);
-                lblStatus.Text = info.ErrorMessage;
-                txtNotes.Text = "টিপস: আপনার GitHub রিপোজিটরিতে একটি Release (যেমন v1.2.0) পাবলিশ করুন এবং তার সাথে ShadinKeyboard_Setup.msi আপলোড করুন।";
-                btnUpdate.Enabled = false;
+                lblStatus.ForeColor = Color.FromArgb(255, 165, 165);
+                lblStatus.Text = "ইন্টারনেট সংযোগ বা সার্ভার পাওয়া যায়নি।";
+                txtNotes.Text = info.ErrorMessage;
+                btnAction.Text = "বন্ধ করুন";
+                btnAction.BackColor = Color.FromArgb(52, 62, 84);
                 return;
             }
 
             if (info.IsUpdateAvailable)
             {
                 lblStatus.ForeColor = Color.FromArgb(140, 240, 175);
-                lblStatus.Text = "নতুন আপডেট পাওয়া গেছে!  নতুন ভার্সন: " + info.TagName + "  (" + (string.IsNullOrEmpty(info.AssetName) ? "GitHub Release" : info.AssetName) + ")";
-                txtNotes.Text = string.IsNullOrEmpty(info.ReleaseNotes) ? "নতুন সংস্করণে উন্নতি ও বাগ ফিক্স যুক্ত করা হয়েছে।" : info.ReleaseNotes;
-                btnUpdate.Enabled = !string.IsNullOrEmpty(info.DownloadUrl);
-                if (string.IsNullOrEmpty(info.DownloadUrl))
-                {
-                    lblStatus.Text += " — (GitHub পেজ থেকে ডাউনলোড করুন)";
-                }
+                lblStatus.Text = "নতুন ভার্সন পাওয়া গেছে: " + info.TagName;
+                txtNotes.Text = string.IsNullOrEmpty(info.ReleaseNotes)
+                    ? "নতুন সংস্করণে উন্নতি ও বাগ ফিক্স যুক্ত করা হয়েছে।"
+                    : info.ReleaseNotes;
+                btnAction.Text = "এখনই আপডেট করুন";
+                btnAction.BackColor = Color.FromArgb(0, 160, 115);
             }
             else
             {
                 lblStatus.ForeColor = Color.FromArgb(148, 226, 213);
-                lblStatus.Text = "আপনি সর্বশেষ ভার্সন (" + GitHubUpdater.CurrentVersion + ") ব্যবহার করছেন!  (সর্বশেষ রিলিজ: " + info.TagName + ")";
-                txtNotes.Text = string.IsNullOrEmpty(info.ReleaseNotes) ? "আপনার সফটওয়্যারটি আপ-টু-ডেট রয়েছে।" : info.ReleaseNotes;
-                btnUpdate.Enabled = false;
+                lblStatus.Text = "আপনি সর্বশেষ ভার্সন (" + GitHubUpdater.CurrentVersion + ") ব্যবহার করছেন।";
+                txtNotes.Text = string.IsNullOrEmpty(info.ReleaseNotes)
+                    ? "কোনো নতুন আপডেট নেই।"
+                    : info.ReleaseNotes;
+                btnAction.Text = "বন্ধ করুন";
+                btnAction.BackColor = Color.FromArgb(52, 62, 84);
+            }
+        }
+
+        private void OnActionClick(object sender, EventArgs e)
+        {
+            if (latestRelease != null && latestRelease.IsUpdateAvailable && !string.IsNullOrEmpty(latestRelease.DownloadUrl))
+            {
+                StartDownloadAndInstall();
+            }
+            else
+            {
+                this.Close();
             }
         }
 
@@ -288,9 +279,11 @@ namespace ShadinKeyboard
             if (isBusy || latestRelease == null || string.IsNullOrEmpty(latestRelease.DownloadUrl)) return;
             isBusy = true;
             btnCheck.Enabled = false;
-            btnUpdate.Enabled = false;
+            btnAction.Enabled = false;
+            progressBar.Visible = true;
+            progressBar.Value = 0;
             lblStatus.ForeColor = Color.FromArgb(255, 215, 0);
-            lblStatus.Text = "আপডেট ডাউনলোড হচ্ছে: " + latestRelease.AssetName + "...";
+            lblStatus.Text = "আপডেট ডাউনলোড হচ্ছে...";
 
             string url = latestRelease.DownloadUrl;
             string name = latestRelease.AssetName;
@@ -305,7 +298,7 @@ namespace ShadinKeyboard
                         SafeInvoke(() =>
                         {
                             progressBar.Value = pct;
-                            lblStatus.Text = "ডাউনলোড হচ্ছে: " + pct + "% (" + name + ")";
+                            lblStatus.Text = "ডাউনলোড হচ্ছে: " + pct + "%";
                         });
                     });
 
@@ -313,7 +306,7 @@ namespace ShadinKeyboard
                     {
                         progressBar.Value = 100;
                         lblStatus.ForeColor = Color.FromArgb(140, 240, 175);
-                        lblStatus.Text = "ডাউনলোড সম্পন্ন! ইনস্টলার চালু করা হচ্ছে...";
+                        lblStatus.Text = "ইনস্টলার চালু হচ্ছে...";
                         GitHubUpdater.LaunchInstallerAndExit(filePath, isMsi, exitAppCallback);
                     });
                 }
@@ -323,8 +316,9 @@ namespace ShadinKeyboard
                     {
                         isBusy = false;
                         btnCheck.Enabled = true;
-                        btnUpdate.Enabled = true;
-                        lblStatus.ForeColor = Color.FromArgb(255, 160, 160);
+                        btnAction.Enabled = true;
+                        progressBar.Visible = false;
+                        lblStatus.ForeColor = Color.FromArgb(255, 165, 165);
                         lblStatus.Text = "ডাউনলোড ব্যর্থ হয়েছে: " + ex.Message;
                     });
                 }

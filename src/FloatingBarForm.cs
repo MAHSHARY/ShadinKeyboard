@@ -15,17 +15,29 @@ namespace ShadinKeyboard
         private AboutPopupForm aboutPopupForm;
         private KeyboardLayoutForm layoutForm;
         private UpdaterForm updaterForm;
+        private ModeToastForm modeToast;
 
         public Action OnExitForUpdate { get; set; }
+        public bool ShowModeToast { get; set; }
 
+        private Panel pnlGrip;
         private Panel pnlLogo;
         private Panel pnlIconBadge;
-        private ComboBox cmbLayout;
+        private Panel pnlModePill;
+        private ContextMenuStrip modeMenu;
+        private ToolStripMenuItem miPillEng;
+        private ToolStripMenuItem miPillUni;
+        private ToolStripMenuItem miPillClassic;
+        private ToolStripMenuItem miPillAvro;
         private Button btnNotes;
         private Button btnLayout;
         private Button btnMinimize;
         private Button btnClose;
         private ToolTip toolTip;
+
+        private bool modePillHovered = false;
+        private Timer fadeTimer;
+        private bool suppressFirstToast = true;
 
         public FloatingBarForm(KeyboardHook keyboardHook, LayoutEngine layoutEngine)
         {
@@ -34,11 +46,13 @@ namespace ShadinKeyboard
 
             hook = keyboardHook;
             engine = layoutEngine;
+            ShowModeToast = true;
 
             InitializeComponent();
 
             hook.ModeChanged += OnModeChanged;
             UpdateModeDisplay(engine.CurrentMode);
+            suppressFirstToast = false;
         }
 
         private void InitializeComponent()
@@ -47,9 +61,14 @@ namespace ShadinKeyboard
             this.TopMost = true;
             this.ShowInTaskbar = false;
             this.StartPosition = FormStartPosition.Manual;
-            this.Size = new Size(344, 36);
-            this.BackColor = Color.FromArgb(22, 34, 30); // Dark Slate Teal matching Bijoy 52 topbar
+            this.Size = new Size(370, 40);
+            this.BackColor = Color.FromArgb(18, 28, 36);
             this.DoubleBuffered = true;
+
+            using (GraphicsPath capsule = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 20f))
+            {
+                this.Region = new Region(capsule);
+            }
 
             try
             {
@@ -67,21 +86,33 @@ namespace ShadinKeyboard
             }
 
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            this.Location = new Point((wa.Width - this.Width) / 2, 8);
+            this.Location = new Point((wa.Width - this.Width) / 2, 10);
 
             toolTip = new ToolTip
             {
                 AutoPopDelay = 5000,
-                InitialDelay = 400,
+                InitialDelay = 350,
                 ReshowDelay = 200,
                 ShowAlways = true
             };
 
-            // 1. Logo Panel (ONLY "স্বাধীন" in Red, Hind Siliguri, NoClip)
+            // 0. Subtle Drag Grip (⋮⋮)
+            pnlGrip = new Panel
+            {
+                Location = new Point(10, 8),
+                Size = new Size(10, 24),
+                BackColor = Color.Transparent,
+                Cursor = Cursors.SizeAll
+            };
+            pnlGrip.Paint += OnPaintGrip;
+            pnlGrip.MouseDown += OnDragMouseDown;
+            toolTip.SetToolTip(pnlGrip, "টেনে সরান (Drag Toolbar)");
+
+            // 1. Bengali Logo ("স্বাধীন")
             pnlLogo = new Panel
             {
-                Location = new Point(4, 3),
-                Size = new Size(74, 30),
+                Location = new Point(22, 4),
+                Size = new Size(64, 32),
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
             };
@@ -90,10 +121,10 @@ namespace ShadinKeyboard
             pnlLogo.MouseDown += OnDragMouseDown;
             toolTip.SetToolTip(pnlLogo, "স্বাধীন পরিচিতি (About Shadin) - ক্লিক করুন");
 
-            // 2. Square Icon Badge ("স্বা")
+            // 2. Shadin Mini Badge ("স্বা")
             pnlIconBadge = new Panel
             {
-                Location = new Point(80, 6),
+                Location = new Point(88, 8),
                 Size = new Size(24, 24),
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
@@ -103,68 +134,60 @@ namespace ShadinKeyboard
             pnlIconBadge.MouseDown += OnDragMouseDown;
             toolTip.SetToolTip(pnlIconBadge, "স্বাধীন লোগো (Shadin Logo)");
 
-            // 3. Dropdown ComboBox (Matching Image 1: White bg, black text, clean border)
-            cmbLayout = new ComboBox
+            // 3. Custom Mode Selector Pill (Sleek dark-glass capsule dropdown)
+            InitModeMenu();
+            pnlModePill = new Panel
             {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                BackColor = Color.White,
-                ForeColor = Color.Black,
-                FlatStyle = FlatStyle.System,
-                Location = new Point(108, 7),
-                Width = 114,
+                Location = new Point(118, 7),
+                Size = new Size(124, 26),
+                BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
             };
-            cmbLayout.Items.Add("English");
-            cmbLayout.Items.Add("ইউনিকোড (Uni)");
-            cmbLayout.Items.Add("ক্লাসিক (Classic)");
-            cmbLayout.Items.Add("অভ্র (Avro)");
-            cmbLayout.SelectedIndex = 1; // Default to Unicode
-            cmbLayout.SelectedIndexChanged += (s, e) =>
+            pnlModePill.Paint += OnPaintModePill;
+            pnlModePill.MouseEnter += (s, e) => { modePillHovered = true; pnlModePill.Invalidate(); };
+            pnlModePill.MouseLeave += (s, e) => { modePillHovered = false; pnlModePill.Invalidate(); };
+            pnlModePill.Click += (s, e) =>
             {
-                var targetMode = (LayoutMode)cmbLayout.SelectedIndex;
-                if (engine.CurrentMode != targetMode)
-                {
-                    hook.SwitchMode(targetMode);
-                }
+                modeMenu.Show(pnlModePill, new Point(0, pnlModePill.Height + 3));
             };
-            toolTip.SetToolTip(cmbLayout, "কীবোর্ড মোড পরিবর্তন করুন (Switch Mode)");
+            toolTip.SetToolTip(pnlModePill, "কীবোর্ড মোড পরিবর্তন করুন (Ctrl+Alt+B)");
 
-            // 4. NotePad / Converter Button (📝)
+            // 4. NotePad & Converter Button (Custom painted notepad icon)
             btnNotes = new Button
             {
-                Text = "📝",
-                Font = new Font("Segoe UI Emoji", 9f),
+                Location = new Point(248, 7),
+                Size = new Size(26, 26),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(35, 52, 46),
-                ForeColor = Color.White,
-                Location = new Point(226, 6),
-                Size = new Size(24, 24),
+                BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
             };
             btnNotes.FlatAppearance.BorderSize = 0;
+            btnNotes.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 65, 78);
+            btnNotes.FlatAppearance.MouseDownBackColor = Color.FromArgb(35, 52, 62);
+            btnNotes.Paint += OnPaintNotesButton;
             btnNotes.Click += (s, e) => ShowNoteManager(0);
             toolTip.SetToolTip(btnNotes, "বাংলা নোটপ্যাড ও কনভার্টার (NotePad & Converter)");
 
             // 5. Keyboard Layout Viewer Button (Custom painted mini keyboard icon)
             btnLayout = new Button
             {
-                Location = new Point(254, 6),
-                Size = new Size(24, 24),
+                Location = new Point(276, 7),
+                Size = new Size(26, 26),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(35, 52, 46),
-                ForeColor = Color.FromArgb(148, 226, 213),
+                BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
             };
             btnLayout.FlatAppearance.BorderSize = 0;
+            btnLayout.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 65, 78);
+            btnLayout.FlatAppearance.MouseDownBackColor = Color.FromArgb(35, 52, 62);
             btnLayout.Paint += OnPaintLayoutButton;
             btnLayout.Click += (s, e) => ShowKeyboardLayout(engine.CurrentMode == LayoutMode.AvroPhonetic ? 1 : 0);
-            toolTip.SetToolTip(btnLayout, "বিজয় ও অভ্র কীবোর্ড লেআউট ছবি দেখুন (Keyboard Layout)");
+            toolTip.SetToolTip(btnLayout, "বিজয় ও অভ্র কীবোর্ড লেআউট দেখুন (Keyboard Layout)");
 
-            // 6. Green Circular Minimize Button with White Down Arrow (Matching Image 1)
+            // 6. Green Circular Minimize Button
             btnMinimize = new Button
             {
-                Location = new Point(282, 6),
+                Location = new Point(306, 8),
                 Size = new Size(24, 24),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.Transparent,
@@ -177,11 +200,10 @@ namespace ShadinKeyboard
             btnMinimize.Click += (s, e) => this.Hide();
             toolTip.SetToolTip(btnMinimize, "টাস্কবার ট্রে-তে লুকান (Hide to Tray)");
 
-            // 7. Red X Close Button (Matching Image 1)
-            // Clicking close hides to tray/background, just like Bijoy 52!
+            // 7. Sleek Red X Close Button
             btnClose = new Button
             {
-                Location = new Point(310, 6),
+                Location = new Point(334, 8),
                 Size = new Size(24, 24),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.Transparent,
@@ -196,13 +218,47 @@ namespace ShadinKeyboard
 
             this.MouseDown += OnDragMouseDown;
 
+            this.Controls.Add(pnlGrip);
             this.Controls.Add(pnlLogo);
             this.Controls.Add(pnlIconBadge);
-            this.Controls.Add(cmbLayout);
+            this.Controls.Add(pnlModePill);
             this.Controls.Add(btnNotes);
             this.Controls.Add(btnLayout);
             this.Controls.Add(btnMinimize);
             this.Controls.Add(btnClose);
+        }
+
+        private void InitModeMenu()
+        {
+            modeMenu = new ContextMenuStrip();
+            modeMenu.Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Regular);
+            modeMenu.BackColor = Color.FromArgb(24, 32, 46);
+            modeMenu.ForeColor = Color.White;
+            modeMenu.Renderer = new DarkMenuRenderer();
+
+            miPillEng = new ToolStripMenuItem("English Mode   [Ctrl+Alt+E]", null, (s, e) => hook.SwitchMode(LayoutMode.English));
+            miPillUni = new ToolStripMenuItem("ইউনিকোড (Unicode)   [Ctrl+Alt+B]", null, (s, e) => hook.SwitchMode(LayoutMode.BijoyUnicode));
+            miPillClassic = new ToolStripMenuItem("ক্লাসিক (Classic)   [Ctrl+Alt+V]", null, (s, e) => hook.SwitchMode(LayoutMode.BijoyClassic));
+            miPillAvro = new ToolStripMenuItem("অভ্র (Avro)   [Ctrl+Alt+A]", null, (s, e) => hook.SwitchMode(LayoutMode.AvroPhonetic));
+
+            modeMenu.Items.Add(miPillEng);
+            modeMenu.Items.Add(miPillUni);
+            modeMenu.Items.Add(miPillClassic);
+            modeMenu.Items.Add(miPillAvro);
+        }
+
+        private void OnPaintGrip(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush dot = new SolidBrush(Color.FromArgb(110, 145, 165)))
+            {
+                for (int r = 0; r < 3; r++)
+                {
+                    g.FillEllipse(dot, 1, 4 + r * 6, 3, 3);
+                    g.FillEllipse(dot, 6, 4 + r * 6, 3, 3);
+                }
+            }
         }
 
         private void OnPaintLogo(object sender, PaintEventArgs e)
@@ -211,7 +267,7 @@ namespace ShadinKeyboard
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-            using (Font font = BengaliFontHelper.GetFont(13.5f, FontStyle.Bold))
+            using (Font font = BengaliFontHelper.GetFont(13f, FontStyle.Bold))
             using (StringFormat sf = new StringFormat
             {
                 Alignment = StringAlignment.Center,
@@ -219,9 +275,13 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                // Only "স্বাধীন" in Crimson Red - Hind Siliguri, unclipped
+                RectangleF shadowR = new RectangleF(1, 1, pnlLogo.Width, pnlLogo.Height);
                 RectangleF rect = new RectangleF(0, 0, pnlLogo.Width, pnlLogo.Height);
-                using (SolidBrush redBrush = new SolidBrush(Color.FromArgb(235, 45, 45)))
+                using (SolidBrush sBrush = new SolidBrush(Color.FromArgb(140, 0, 0, 0)))
+                {
+                    g.DrawString("স্বাধীন", font, sBrush, shadowR, sf);
+                }
+                using (SolidBrush redBrush = new SolidBrush(Color.FromArgb(255, 72, 72)))
                 {
                     g.DrawString("স্বাধীন", font, redBrush, rect, sf);
                 }
@@ -234,39 +294,114 @@ namespace ShadinKeyboard
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-            Rectangle rect = new Rectangle(1, 1, 21, 21);
-
-            // Green Border
-            using (Pen borderPen = new Pen(Color.FromArgb(46, 125, 50), 1.5f))
+            RectangleF r = new RectangleF(1, 1, 21, 21);
+            using (GraphicsPath path = GetRoundedRect(r, 6f))
+            using (LinearGradientBrush bg = new LinearGradientBrush(r,
+                Color.FromArgb(13, 71, 161),
+                Color.FromArgb(0, 175, 145),
+                45f))
+            using (Pen gold = new Pen(Color.FromArgb(255, 215, 0), 1.3f))
             {
-                g.DrawRectangle(borderPen, rect);
+                g.FillPath(bg, path);
+                g.DrawPath(gold, path);
             }
 
-            // White / Ivory Background
-            using (SolidBrush bgBrush = new SolidBrush(Color.FromArgb(250, 250, 252)))
+            using (Font f = BengaliFontHelper.GetFont(8.2f, FontStyle.Bold))
+            using (StringFormat sf = new StringFormat
             {
-                g.FillRectangle(bgBrush, 2, 2, 20, 20);
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoClip
+            })
+            {
+                g.DrawString("স্বা", f, Brushes.White, new RectangleF(r.X, r.Y - 0.5f, r.Width, r.Height), sf);
+            }
+        }
+
+        private void OnPaintModePill(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            RectangleF r = new RectangleF(0.5f, 0.5f, pnlModePill.Width - 1.5f, pnlModePill.Height - 1.5f);
+            Color bgTop = modePillHovered ? Color.FromArgb(46, 62, 80) : Color.FromArgb(32, 44, 58);
+            Color bgBot = modePillHovered ? Color.FromArgb(36, 48, 64) : Color.FromArgb(24, 34, 46);
+
+            Color dotColor;
+            string label;
+            if (engine.CurrentMode == LayoutMode.BijoyUnicode)
+            {
+                dotColor = Color.FromArgb(46, 204, 113);
+                label = "ইউনিকোড";
+            }
+            else if (engine.CurrentMode == LayoutMode.BijoyClassic)
+            {
+                dotColor = Color.FromArgb(255, 193, 7);
+                label = "ক্লাসিক";
+            }
+            else if (engine.CurrentMode == LayoutMode.AvroPhonetic)
+            {
+                dotColor = Color.FromArgb(56, 189, 248);
+                label = "অভ্র (Avro)";
+            }
+            else
+            {
+                dotColor = Color.FromArgb(165, 180, 200);
+                label = "English";
             }
 
-            // Red Key Accent / Triangle
-            using (GraphicsPath path = new GraphicsPath())
+            using (GraphicsPath path = GetRoundedRect(r, 12f))
+            using (LinearGradientBrush bg = new LinearGradientBrush(r, bgTop, bgBot, 90f))
+            using (Pen borderPen = new Pen(modePillHovered ? dotColor : Color.FromArgb(72, 95, 118), 1.2f))
             {
-                path.AddPolygon(new PointF[] {
-                    new PointF(12, 4),
-                    new PointF(20, 18),
-                    new PointF(4, 18)
-                });
-                using (SolidBrush redBrush = new SolidBrush(Color.FromArgb(211, 47, 47)))
-                {
-                    g.FillPath(redBrush, path);
-                }
+                g.FillPath(bg, path);
+                g.DrawPath(borderPen, path);
             }
 
-            // Inner White Chevron
-            using (Pen whitePen = new Pen(Color.White, 1.8f))
+            // Status Dot
+            using (SolidBrush dotBrush = new SolidBrush(dotColor))
             {
-                g.DrawLine(whitePen, 7, 16, 12, 7);
-                g.DrawLine(whitePen, 12, 7, 17, 16);
+                g.FillEllipse(dotBrush, 9, 8.5f, 8.5f, 8.5f);
+            }
+
+            // Mode Text
+            using (Font f = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold))
+            using (SolidBrush txtBrush = new SolidBrush(Color.White))
+            using (StringFormat sf = new StringFormat
+            {
+                Alignment = StringAlignment.Near,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoClip
+            })
+            {
+                g.DrawString(label, f, txtBrush, new RectangleF(22, 0, pnlModePill.Width - 38, pnlModePill.Height), sf);
+            }
+
+            // Down Chevron
+            using (Pen chev = new Pen(Color.FromArgb(190, 215, 235), 1.6f))
+            {
+                chev.StartCap = LineCap.Round;
+                chev.EndCap = LineCap.Round;
+                int cx = pnlModePill.Width - 15;
+                int cy = 11;
+                g.DrawLine(chev, cx, cy, cx + 4, cy + 4);
+                g.DrawLine(chev, cx + 4, cy + 4, cx + 8, cy);
+            }
+        }
+
+        private void OnPaintNotesButton(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            // Crisp Notepad outline
+            using (Pen p = new Pen(Color.FromArgb(255, 215, 100), 1.4f))
+            {
+                g.DrawRectangle(p, 6, 5, 13, 15);
+                g.DrawLine(p, 9, 9, 16, 9);
+                g.DrawLine(p, 9, 13, 16, 13);
+                g.DrawLine(p, 9, 17, 14, 17);
             }
         }
 
@@ -276,7 +411,7 @@ namespace ShadinKeyboard
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             // Mini keyboard outline
-            Rectangle kbRect = new Rectangle(3, 5, 18, 13);
+            Rectangle kbRect = new Rectangle(4, 6, 18, 13);
             using (Pen borderPen = new Pen(Color.FromArgb(148, 226, 213), 1.4f))
             {
                 g.DrawRectangle(borderPen, kbRect);
@@ -285,18 +420,11 @@ namespace ShadinKeyboard
             // Mini keycaps
             using (SolidBrush keyBrush = new SolidBrush(Color.FromArgb(230, 245, 240)))
             {
-                // Top row keys
                 for (int i = 0; i < 4; i++)
-                {
-                    g.FillRectangle(keyBrush, 5 + i * 4, 7, 2, 2);
-                }
-                // Middle row keys
+                    g.FillRectangle(keyBrush, 6 + i * 4, 8, 2, 2);
                 for (int i = 0; i < 4; i++)
-                {
-                    g.FillRectangle(keyBrush, 5 + i * 4, 11, 2, 2);
-                }
-                // Spacebar
-                g.FillRectangle(keyBrush, 7, 15, 10, 2);
+                    g.FillRectangle(keyBrush, 6 + i * 4, 12, 2, 2);
+                g.FillRectangle(keyBrush, 8, 16, 10, 2);
             }
         }
 
@@ -305,27 +433,20 @@ namespace ShadinKeyboard
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            int size = 20;
-            int x = 2;
-            int y = 2;
-
-            // Green Gradient Circle
-            Rectangle r = new Rectangle(x, y, size, size);
+            Rectangle r = new Rectangle(2, 2, 20, 20);
             using (LinearGradientBrush b = new LinearGradientBrush(r,
-                Color.FromArgb(102, 187, 106),
-                Color.FromArgb(46, 125, 50),
+                Color.FromArgb(72, 199, 142),
+                Color.FromArgb(28, 132, 84),
                 90f))
             {
                 g.FillEllipse(b, r);
             }
 
-            // Subtle highlight
-            using (Pen p = new Pen(Color.FromArgb(180, 255, 255, 255), 1f))
+            using (Pen p = new Pen(Color.FromArgb(140, 255, 255, 255), 1f))
             {
                 g.DrawEllipse(p, r);
             }
 
-            // White Down Arrow
             using (Pen arrowPen = new Pen(Color.White, 2f))
             {
                 arrowPen.StartCap = LineCap.Round;
@@ -341,13 +462,18 @@ namespace ShadinKeyboard
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            // Stylized Red X (Image 1 style)
-            using (Pen pen = new Pen(Color.FromArgb(229, 57, 53), 2.5f))
+            Rectangle r = new Rectangle(2, 2, 20, 20);
+            using (SolidBrush circleBrush = new SolidBrush(Color.FromArgb(65, 235, 64, 64)))
+            {
+                g.FillEllipse(circleBrush, r);
+            }
+
+            using (Pen pen = new Pen(Color.FromArgb(255, 95, 95), 2.2f))
             {
                 pen.StartCap = LineCap.Round;
                 pen.EndCap = LineCap.Round;
-                g.DrawLine(pen, 5, 5, 17, 18);
-                g.DrawLine(pen, 17, 5, 5, 18);
+                g.DrawLine(pen, 7, 7, 17, 17);
+                g.DrawLine(pen, 17, 7, 7, 17);
             }
         }
 
@@ -355,10 +481,22 @@ namespace ShadinKeyboard
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
-            // 1px Border around toolbar
-            using (Pen borderPen = new Pen(Color.FromArgb(40, 60, 52), 1f))
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            Rectangle rect = new Rectangle(0, 0, this.Width, this.Height);
+            using (LinearGradientBrush bg = new LinearGradientBrush(
+                new Point(0, 0), new Point(this.Width, this.Height),
+                Color.FromArgb(18, 28, 38),
+                Color.FromArgb(20, 42, 40)))
             {
-                g.DrawRectangle(borderPen, 0, 0, this.Width - 1, this.Height - 1);
+                g.FillRectangle(bg, rect);
+            }
+
+            // Sleek glowing capsule border
+            using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(0.8f, 0.8f, this.Width - 2.2f, this.Height - 2.2f), 19.5f))
+            using (Pen borderPen = new Pen(Color.FromArgb(75, 160, 150), 1.4f))
+            {
+                g.DrawPath(borderPen, borderPath);
             }
         }
 
@@ -371,9 +509,48 @@ namespace ShadinKeyboard
             }
         }
 
+        public void ShowWithFade(bool activate = true)
+        {
+            if (this.IsDisposed) return;
+            if (fadeTimer != null)
+            {
+                fadeTimer.Stop();
+                fadeTimer.Dispose();
+                fadeTimer = null;
+            }
+            this.Opacity = 0.0;
+            this.Show();
+            this.BringToFront();
+            if (activate) this.Activate();
+
+            fadeTimer = new Timer();
+            fadeTimer.Interval = 15;
+            fadeTimer.Tick += (s, e) =>
+            {
+                if (this.IsDisposed)
+                {
+                    if (fadeTimer != null) { fadeTimer.Stop(); fadeTimer.Dispose(); fadeTimer = null; }
+                    return;
+                }
+                double next = this.Opacity + 0.14;
+                if (next >= 1.0)
+                {
+                    this.Opacity = 1.0;
+                    fadeTimer.Stop();
+                    fadeTimer.Dispose();
+                    fadeTimer = null;
+                }
+                else
+                {
+                    this.Opacity = next;
+                }
+            };
+            fadeTimer.Start();
+        }
+
         /// <summary>
         /// Called when the user clicks the shortcut or tray icon:
-        /// Displays the Bijoy-style middle splash popup for ~1.8 seconds, then reveals the topbar.
+        /// Displays the animated Bijoy-style middle splash popup, then reveals the capsule topbar.
         /// </summary>
         public void ActivateFromTrayOrShortcut()
         {
@@ -387,10 +564,8 @@ namespace ShadinKeyboard
             splash.ShowAsSplash(1800, () =>
             {
                 Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                this.Location = new Point((wa.Width - this.Width) / 2, 8);
-                this.Show();
-                this.BringToFront();
-                this.Activate();
+                this.Location = new Point((wa.Width - this.Width) / 2, 10);
+                ShowWithFade(true);
             });
         }
 
@@ -399,40 +574,56 @@ namespace ShadinKeyboard
             if (aboutPopupForm == null || aboutPopupForm.IsDisposed)
             {
                 aboutPopupForm = new AboutPopupForm();
-                // Position popup nicely right below the floating bar
                 aboutPopupForm.StartPosition = FormStartPosition.Manual;
                 int px = this.Left + (this.Width - aboutPopupForm.Width) / 2;
-                int py = this.Bottom + 6;
+                int py = this.Bottom + 8;
                 Rectangle wa = Screen.PrimaryScreen.WorkingArea;
                 if (px < wa.Left) px = wa.Left + 10;
                 if (px + aboutPopupForm.Width > wa.Right) px = wa.Right - aboutPopupForm.Width - 10;
-                if (py + aboutPopupForm.Height > wa.Bottom) py = this.Top - aboutPopupForm.Height - 6;
+                if (py + aboutPopupForm.Height > wa.Bottom) py = this.Top - aboutPopupForm.Height - 8;
                 aboutPopupForm.Location = new Point(px, py);
             }
-            aboutPopupForm.Show();
-            aboutPopupForm.BringToFront();
-            aboutPopupForm.Focus();
+            aboutPopupForm.ShowWithAnimation();
         }
 
         private void OnModeChanged(LayoutMode mode)
         {
             if (this.InvokeRequired)
             {
-                this.BeginInvoke(new Action(() => UpdateModeDisplay(mode)));
+                this.BeginInvoke(new Action(() =>
+                {
+                    UpdateModeDisplay(mode);
+                    ShowToastIfEnabled(mode);
+                }));
             }
             else
             {
                 UpdateModeDisplay(mode);
+                ShowToastIfEnabled(mode);
             }
+        }
+
+        private void ShowToastIfEnabled(LayoutMode mode)
+        {
+            if (suppressFirstToast || !ShowModeToast) return;
+            try
+            {
+                if (modeToast == null || modeToast.IsDisposed)
+                {
+                    modeToast = new ModeToastForm();
+                }
+                modeToast.ShowMode(mode);
+            }
+            catch { }
         }
 
         private void UpdateModeDisplay(LayoutMode mode)
         {
-            int idx = (int)mode;
-            if (cmbLayout.SelectedIndex != idx)
-            {
-                cmbLayout.SelectedIndex = idx;
-            }
+            miPillEng.Checked = (mode == LayoutMode.English);
+            miPillUni.Checked = (mode == LayoutMode.BijoyUnicode);
+            miPillClassic.Checked = (mode == LayoutMode.BijoyClassic);
+            miPillAvro.Checked = (mode == LayoutMode.AvroPhonetic);
+            if (pnlModePill != null) pnlModePill.Invalidate();
         }
 
         public void ShowNoteManager(int tabIndex)
@@ -519,7 +710,7 @@ namespace ShadinKeyboard
             if (m.Msg == NativeInterop.WM_HOTKEY)
             {
                 int id = m.WParam.ToInt32();
-                if (id == 1 || id == 4) // Ctrl+Alt+B or Ctrl+Alt+Space: Cycle English -> Unicode -> Classic -> Avro -> English
+                if (id == 1 || id == 4)
                 {
                     if (engine.CurrentMode == LayoutMode.English)
                         hook.SwitchMode(LayoutMode.BijoyUnicode);
@@ -530,18 +721,18 @@ namespace ShadinKeyboard
                     else
                         hook.SwitchMode(LayoutMode.English);
                 }
-                else if (id == 2) // Ctrl+Alt+V: Toggle Classic / English
+                else if (id == 2)
                 {
                     if (engine.CurrentMode == LayoutMode.BijoyClassic)
                         hook.SwitchMode(LayoutMode.English);
                     else
                         hook.SwitchMode(LayoutMode.BijoyClassic);
                 }
-                else if (id == 3) // Ctrl+Alt+E: English
+                else if (id == 3)
                 {
                     hook.SwitchMode(LayoutMode.English);
                 }
-                else if (id == 5) // Ctrl+Alt+A: Toggle Avro / English
+                else if (id == 5)
                 {
                     if (engine.CurrentMode == LayoutMode.AvroPhonetic)
                         hook.SwitchMode(LayoutMode.English);
@@ -552,6 +743,18 @@ namespace ShadinKeyboard
             base.WndProc(ref m);
         }
 
+        private static GraphicsPath GetRoundedRect(RectangleF r, float radius)
+        {
+            float d = radius * 2f;
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
         protected override CreateParams CreateParams
         {
             get
@@ -560,6 +763,25 @@ namespace ShadinKeyboard
                 cp.ClassStyle |= 0x00020000; // Drop shadow
                 return cp;
             }
+        }
+
+        private class DarkMenuRenderer : ToolStripProfessionalRenderer
+        {
+            public DarkMenuRenderer() : base(new DarkColorTable()) { }
+        }
+
+        private class DarkColorTable : ProfessionalColorTable
+        {
+            public override Color MenuItemSelected { get { return Color.FromArgb(46, 66, 92); } }
+            public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(46, 66, 92); } }
+            public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(46, 66, 92); } }
+            public override Color MenuItemBorder { get { return Color.FromArgb(72, 165, 145); } }
+            public override Color ToolStripDropDownBackground { get { return Color.FromArgb(24, 32, 46); } }
+            public override Color ImageMarginGradientBegin { get { return Color.FromArgb(24, 32, 46); } }
+            public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(24, 32, 46); } }
+            public override Color ImageMarginGradientEnd { get { return Color.FromArgb(24, 32, 46); } }
+            public override Color CheckBackground { get { return Color.FromArgb(0, 150, 110); } }
+            public override Color CheckSelectedBackground { get { return Color.FromArgb(0, 175, 130); } }
         }
     }
 }

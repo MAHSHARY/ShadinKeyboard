@@ -18,24 +18,34 @@ namespace ShadinKeyboard
         private static extern bool ReleaseCapture();
 
         private Timer splashTimer;
+        private Timer animTimer;
         private Action splashClosedCallback;
         private bool callbackInvoked = false;
+        private bool isClosing = false;
+        private int targetTop = 0;
+        private int animTick = 0;
 
         public AboutPopupForm()
         {
             this.FormBorderStyle = FormBorderStyle.None;
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.Size = new Size(320, 300);
+            this.Size = new Size(324, 304);
             this.TopMost = true;
             this.ShowInTaskbar = false;
             this.DoubleBuffered = true;
             this.BackColor = Color.FromArgb(20, 24, 34);
+            this.Opacity = 0.0;
 
             try
             {
                 this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             }
             catch { }
+
+            using (GraphicsPath rgnPath = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 16f))
+            {
+                this.Region = new Region(rgnPath);
+            }
 
             this.Cursor = Cursors.Hand;
             this.Click += (s, e) => Dismiss();
@@ -48,6 +58,7 @@ namespace ShadinKeyboard
                     Dismiss();
                 }
             };
+            this.Shown += (s, e) => StartOpenAnimation();
             this.FormClosed += (s, e) => CleanUpAndInvokeCallback();
 
             // Small Close '✕' in upper right corner
@@ -58,25 +69,36 @@ namespace ShadinKeyboard
                 ForeColor = Color.FromArgb(180, 200, 220),
                 BackColor = Color.Transparent,
                 Size = new Size(24, 24),
-                Location = new Point(this.Width - 28, 6),
+                Location = new Point(this.Width - 30, 8),
                 Cursor = Cursors.Hand,
                 TextAlign = ContentAlignment.MiddleCenter
             };
-            btnX.MouseEnter += (s, e) => btnX.ForeColor = Color.Red;
+            btnX.MouseEnter += (s, e) => btnX.ForeColor = Color.FromArgb(255, 100, 100);
             btnX.MouseLeave += (s, e) => btnX.ForeColor = Color.FromArgb(180, 200, 220);
             btnX.Click += (s, e) => Dismiss();
             this.Controls.Add(btnX);
         }
 
+        public void ShowWithAnimation()
+        {
+            this.isClosing = false;
+            this.Opacity = 0.0;
+            this.Show();
+            this.BringToFront();
+            this.Focus();
+        }
+
         /// <summary>
         /// Displays this popup as a centered splash screen (Bijoy-style startup/activation)
-        /// with an auto-dismiss timer and an on-closed callback to show the floating bar.
+        /// with smooth fade/slide animation, auto-dismiss timer, and reveal callback.
         /// </summary>
         public void ShowAsSplash(int durationMs = 1800, Action onClosed = null)
         {
             this.StartPosition = FormStartPosition.CenterScreen;
             this.splashClosedCallback = onClosed;
             this.callbackInvoked = false;
+            this.isClosing = false;
+            this.Opacity = 0.0;
 
             if (durationMs > 0)
             {
@@ -97,8 +119,46 @@ namespace ShadinKeyboard
             this.Activate();
         }
 
-        private void Dismiss()
+        private void StartOpenAnimation()
         {
+            if (isClosing || this.IsDisposed) return;
+            StopAnimTimer();
+
+            targetTop = this.Top;
+            this.Top = targetTop + 16;
+            animTick = 0;
+            const int totalTicks = 14; // ~210ms smooth ease-out
+
+            animTimer = new Timer();
+            animTimer.Interval = 15;
+            animTimer.Tick += (s, e) =>
+            {
+                if (this.IsDisposed || isClosing)
+                {
+                    StopAnimTimer();
+                    return;
+                }
+                animTick++;
+                double t = Math.Min(1.0, (double)animTick / totalTicks);
+                double ease = 1.0 - Math.Pow(1.0 - t, 3.0);
+                this.Opacity = ease;
+                this.Top = targetTop + (int)Math.Round(16.0 * (1.0 - ease));
+
+                if (animTick >= totalTicks)
+                {
+                    this.Opacity = 1.0;
+                    this.Top = targetTop;
+                    StopAnimTimer();
+                }
+            };
+            animTimer.Start();
+        }
+
+        public void Dismiss()
+        {
+            if (isClosing || this.IsDisposed) return;
+            isClosing = true;
+
             if (splashTimer != null)
             {
                 try
@@ -109,11 +169,63 @@ namespace ShadinKeyboard
                 catch { }
                 splashTimer = null;
             }
-            this.Close();
+
+            StopAnimTimer();
+
+            // If form handle isn't created yet, close immediately
+            if (!this.IsHandleCreated)
+            {
+                this.Close();
+                return;
+            }
+
+            int closeTick = 0;
+            const int totalCloseTicks = 8; // ~120ms smooth fade-out
+            double startOpacity = this.Opacity;
+
+            animTimer = new Timer();
+            animTimer.Interval = 15;
+            animTimer.Tick += (s, e) =>
+            {
+                if (this.IsDisposed)
+                {
+                    StopAnimTimer();
+                    return;
+                }
+                closeTick++;
+                double t = Math.Min(1.0, (double)closeTick / totalCloseTicks);
+                this.Opacity = Math.Max(0.0, startOpacity * (1.0 - t));
+                if (closeTick >= totalCloseTicks)
+                {
+                    StopAnimTimer();
+                    this.Close();
+                }
+            };
+            animTimer.Start();
+        }
+
+        private void StopAnimTimer()
+        {
+            if (animTimer != null)
+            {
+                try
+                {
+                    animTimer.Stop();
+                    animTimer.Dispose();
+                }
+                catch { }
+                animTimer = null;
+            }
         }
 
         private void CleanUpAndInvokeCallback()
         {
+            StopAnimTimer();
+            if (splashTimer != null)
+            {
+                try { splashTimer.Stop(); splashTimer.Dispose(); } catch { }
+                splashTimer = null;
+            }
             if (!callbackInvoked)
             {
                 callbackInvoked = true;
@@ -153,14 +265,14 @@ namespace ShadinKeyboard
             Rectangle rect = new Rectangle(0, 0, w, h);
             using (LinearGradientBrush bgBrush = new LinearGradientBrush(
                 new Point(0, 0), new Point(w, h),
-                Color.FromArgb(24, 28, 40),     // Dark Slate Navy
-                Color.FromArgb(14, 16, 24)))     // Dark Onyx
+                Color.FromArgb(24, 28, 42),
+                Color.FromArgb(12, 15, 24)))
             {
                 g.FillRectangle(bgBrush, rect);
             }
 
             // Subtle glowing radial aura behind the logo
-            int auraDiameter = 170;
+            int auraDiameter = 175;
             int auraX = (w - auraDiameter) / 2;
             int auraY = 12;
             using (GraphicsPath auraPath = new GraphicsPath())
@@ -168,39 +280,34 @@ namespace ShadinKeyboard
                 auraPath.AddEllipse(auraX, auraY, auraDiameter, auraDiameter);
                 using (PathGradientBrush auraBrush = new PathGradientBrush(auraPath))
                 {
-                    auraBrush.CenterColor = Color.FromArgb(50, 0, 150, 136); // Teal glow
+                    auraBrush.CenterColor = Color.FromArgb(55, 0, 165, 145);
                     auraBrush.SurroundColors = new Color[] { Color.Transparent };
                     g.FillPath(auraBrush, auraPath);
                 }
             }
 
-            // ========================================================
-            // 2. LARGE SHADIN KEYBOARD MAIN LOGO (Centerpiece)
-            // ========================================================
+            // 2. LARGE SHADIN KEYBOARD MAIN LOGO
             int logoSize = 96;
             int logoX = (w - logoSize) / 2;
             int logoY = 24;
             RectangleF logoRect = new RectangleF(logoX, logoY, logoSize, logoSize);
 
-            // Drop shadow behind logo
             RectangleF shadowRect = new RectangleF(logoX + 2, logoY + 4, logoSize, logoSize);
             using (GraphicsPath shadowPath = GetRoundedRect(shadowRect, 22f))
-            using (SolidBrush shadowBrush = new SolidBrush(Color.FromArgb(90, 0, 0, 0)))
+            using (SolidBrush shadowBrush = new SolidBrush(Color.FromArgb(95, 0, 0, 0)))
             {
                 g.FillPath(shadowBrush, shadowPath);
             }
 
-            // Gradient Badge: Royal Navy to Vibrant Teal Cyan
             using (LinearGradientBrush badgeBrush = new LinearGradientBrush(logoRect,
-                Color.FromArgb(13, 71, 161),   // Royal Deep Blue
-                Color.FromArgb(0, 175, 145),   // Vibrant Teal Green
+                Color.FromArgb(13, 71, 161),
+                Color.FromArgb(0, 175, 145),
                 45f))
             {
                 using (GraphicsPath badgePath = GetRoundedRect(logoRect, 22f))
                 {
                     g.FillPath(badgeBrush, badgePath);
 
-                    // Dual glowing borders: gold and white
                     using (Pen goldPen = new Pen(Color.FromArgb(255, 215, 0), 2.5f))
                     {
                         g.DrawPath(goldPen, badgePath);
@@ -216,7 +323,6 @@ namespace ShadinKeyboard
                 }
             }
 
-            // Keyboard spacebar accent bar at bottom of logo
             float barW = logoSize * 0.52f;
             float barH = logoSize * 0.08f;
             float barX = logoX + (logoSize - barW) / 2f;
@@ -228,7 +334,6 @@ namespace ShadinKeyboard
                 g.FillPath(barBrush, barPath);
             }
 
-            // Key dots
             float dotR = logoSize * 0.028f;
             using (SolidBrush dotBrush = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
             {
@@ -236,7 +341,6 @@ namespace ShadinKeyboard
                 g.FillEllipse(dotBrush, barX + barW + (logoSize * 0.04f), barY + (barH * 0.15f), dotR * 2, dotR * 2);
             }
 
-            // Main Bengali Typography: "স্বা" inside the logo
             using (Font logoFont = BengaliFontHelper.GetFont(40f, FontStyle.Bold))
             using (StringFormat sf = new StringFormat
             {
@@ -257,12 +361,6 @@ namespace ShadinKeyboard
                 }
             }
 
-            // ========================================================
-            // 3. ONLY THE REQUESTED TEXT (Clean, Minimal, Bold):
-            //    - "স্বাধীন কীবোর্ড" (Shadin Keyboard) - Hind Siliguri, NoClip
-            //    - "Version 1.1.0"
-            //    - "2026"
-            // ========================================================
             using (StringFormat sfCenter = new StringFormat
             {
                 Alignment = StringAlignment.Center,
@@ -270,54 +368,51 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                // 1. "স্বাধীন কীবোর্ড" (Dirgoekar 'ী' & reph 'র্' unclipped with generous height)
                 using (Font titleFont = BengaliFontHelper.GetFont(21f, FontStyle.Bold))
                 {
-                    RectangleF shadowTitle = new RectangleF(1, 129, w, 54);
-                    RectangleF mainTitle = new RectangleF(0, 128, w, 54);
+                    RectangleF shadowTitle = new RectangleF(1, 130, w, 54);
+                    RectangleF mainTitle = new RectangleF(0, 129, w, 54);
 
                     using (SolidBrush shadowB = new SolidBrush(Color.FromArgb(160, 0, 0, 0)))
                     {
                         g.DrawString("স্বাধীন কীবোর্ড", titleFont, shadowB, shadowTitle, sfCenter);
                     }
-                    using (SolidBrush titleB = new SolidBrush(Color.FromArgb(255, 255, 255)))
+                    using (SolidBrush titleB = new SolidBrush(Color.White))
                     {
                         g.DrawString("স্বাধীন কীবোর্ড", titleFont, titleB, mainTitle, sfCenter);
                     }
                 }
 
-                // 2. "Version 1.1.0"
                 using (Font verFont = new Font("Segoe UI", 11f, FontStyle.Bold))
-                using (SolidBrush verBrush = new SolidBrush(Color.FromArgb(255, 215, 0))) // Golden Amber
+                using (SolidBrush verBrush = new SolidBrush(Color.FromArgb(255, 215, 0)))
                 {
-                    g.DrawString("Version 1.1.0", verFont, verBrush, new RectangleF(0, 184, w, 22), sfCenter);
+                    g.DrawString("Version 1.1.0", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
                 }
 
-                // 3. "2026"
                 using (Font yearFont = new Font("Segoe UI", 10.5f, FontStyle.Regular))
-                using (SolidBrush yearBrush = new SolidBrush(Color.FromArgb(180, 205, 230))) // Soft Slate Blue
+                using (SolidBrush yearBrush = new SolidBrush(Color.FromArgb(180, 205, 230)))
                 {
-                    g.DrawString("2026", yearFont, yearBrush, new RectangleF(0, 208, w, 20), sfCenter);
+                    g.DrawString("2026", yearFont, yearBrush, new RectangleF(0, 209, w, 20), sfCenter);
                 }
 
-                // 4. "Developed By Sheikh Mahshary Shihab"
                 using (Font devFont = new Font("Segoe UI", 9.5f, FontStyle.Bold))
-                using (SolidBrush devBrush = new SolidBrush(Color.FromArgb(148, 226, 213))) // Soft Mint Aqua
+                using (SolidBrush devBrush = new SolidBrush(Color.FromArgb(148, 226, 213)))
                 {
-                    g.DrawString("Developed By Sheikh Mahshary Shihab", devFont, devBrush, new RectangleF(0, 234, w, 22), sfCenter);
+                    g.DrawString("Developed By Sheikh Mahshary Shihab", devFont, devBrush, new RectangleF(0, 235, w, 22), sfCenter);
                 }
             }
 
             // Bottom Green Accent Line
             using (Pen greenLine = new Pen(Color.FromArgb(0, 175, 120), 3f))
             {
-                g.DrawLine(greenLine, 35, 268, w - 35, 268);
+                g.DrawLine(greenLine, 35, 270, w - 35, 270);
             }
 
-            // Outer border
-            using (Pen borderPen = new Pen(Color.FromArgb(60, 80, 110), 1.5f))
+            // Sleek Rounded Border
+            using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(1f, 1f, w - 2.5f, h - 2.5f), 15f))
+            using (Pen borderPen = new Pen(Color.FromArgb(80, 140, 160), 1.5f))
             {
-                g.DrawRectangle(borderPen, 0, 0, w - 1, h - 1);
+                g.DrawPath(borderPen, borderPath);
             }
         }
 

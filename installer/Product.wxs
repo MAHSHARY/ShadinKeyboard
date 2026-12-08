@@ -91,6 +91,7 @@
                 <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
                 <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
                 <RegistryValue Root="HKCU" Key="Software\ShadinKeyboard" Name="appInstalled" Type="integer" Value="1" />
+                <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="ShadinKeyboard" Type="string" Value="&quot;[INSTALLFOLDER]ShadinKeyboard.exe&quot; --startup" />
             </Component>
         </DirectoryRef>
 

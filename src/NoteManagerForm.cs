@@ -209,8 +209,45 @@ namespace ShadinKeyboard
             };
             txtContent.TextChanged += (s, e) => UpdateTextStats();
 
+            // Quick Bengali Symbols & Conjuncts Insertion Strip
+            var pnlSymbols = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 32,
+                BackColor = Color.FromArgb(38, 40, 58),
+                Padding = new Padding(2, 3, 2, 3),
+                WrapContents = false,
+                AutoScroll = true
+            };
+            string[] quickSymbols = new string[] { "৳", "।", "ঁ", "ং", "ঃ", "ৎ", "ক্ষ", "জ্ঞ", "—", "‘", "’", "“", "”" };
+            foreach (string sym in quickSymbols)
+            {
+                string sCopy = sym;
+                var btnSym = new Button
+                {
+                    Text = sCopy,
+                    Size = new Size(30, 24),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.FromArgb(52, 56, 78),
+                    ForeColor = Color.FromArgb(230, 240, 255),
+                    Font = BengaliFontHelper.GetFont(10f, FontStyle.Bold),
+                    Margin = new Padding(2, 0, 2, 0),
+                    Cursor = Cursors.Hand
+                };
+                btnSym.FlatAppearance.BorderSize = 0;
+                btnSym.Click += (s, e) =>
+                {
+                    int pos = txtContent.SelectionStart;
+                    txtContent.Text = txtContent.Text.Insert(pos, sCopy);
+                    txtContent.SelectionStart = pos + sCopy.Length;
+                    txtContent.Focus();
+                };
+                pnlSymbols.Controls.Add(btnSym);
+            }
+
             pnlEditor.Controls.Add(txtContent);
             pnlEditor.Controls.Add(lblStats);
+            pnlEditor.Controls.Add(pnlSymbols);
             pnlEditor.Controls.Add(pnlTopBar);
 
             tabNotes.Controls.Add(pnlEditor);

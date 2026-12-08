@@ -3,11 +3,16 @@ using System.Drawing;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace ShadinKeyboard
 {
     public class TrayAppContext : ApplicationContext
     {
+        private const string RunRegKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string PrefsRegKeyPath = @"Software\ShadinKeyboard";
+        private const string RunValueName = "ShadinKeyboard";
+
         private readonly Mutex mutex;
         private readonly LayoutEngine engine;
         private readonly KeyboardHook hook;
@@ -18,10 +23,14 @@ namespace ShadinKeyboard
         private ToolStripMenuItem miClassic;
         private ToolStripMenuItem miAvro;
         private ToolStripMenuItem miEnglish;
+        private ToolStripMenuItem miAutoStart;
+        private ToolStripMenuItem miModeToast;
 
-        public TrayAppContext(Mutex appMutex)
+        public TrayAppContext(Mutex appMutex, bool isStartupLaunch)
         {
             mutex = appMutex;
+
+            EnsureDefaultAutoStartOnFirstRun();
 
             engine = new LayoutEngine();
             hook = new KeyboardHook(engine);
@@ -51,6 +60,21 @@ namespace ShadinKeyboard
 
             var miSep2 = new ToolStripSeparator();
 
+            miAutoStart = new ToolStripMenuItem("🚀 উইন্ডোজের সাথে অটো-স্টার্ট (Auto-Start)", null, (s, e) =>
+            {
+                bool nextState = !miAutoStart.Checked;
+                SetAutoStart(nextState);
+                miAutoStart.Checked = IsAutoStartEnabled();
+            });
+            miAutoStart.Checked = IsAutoStartEnabled();
+
+            miModeToast = new ToolStripMenuItem("💬 মোড পরিবর্তন নোটিফিকেশন (Mode Toast)", null, (s, e) =>
+            {
+                miModeToast.Checked = !miModeToast.Checked;
+                barForm.ShowModeToast = miModeToast.Checked;
+            });
+            miModeToast.Checked = barForm.ShowModeToast;
+
             var miShowBar = new ToolStripMenuItem("উইন্ডো বার প্রদর্শন / লুকান (Toggle Bar)", null, (s, e) =>
             {
                 if (barForm.Visible) barForm.Hide();
@@ -60,9 +84,8 @@ namespace ShadinKeyboard
             var miResetPos = new ToolStripMenuItem("উইন্ডো বার রিসেট (Reset Bar Position)", null, (s, e) =>
             {
                 Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                barForm.Location = new Point((wa.Width - barForm.Width) / 2, 8);
-                barForm.Show();
-                barForm.BringToFront();
+                barForm.Location = new Point((wa.Width - barForm.Width) / 2, 10);
+                barForm.ShowWithFade(true);
             });
 
             var miAbout = new ToolStripMenuItem("ℹ️ পরিচিতি (About Shadin)", null, (s, e) => barForm.ShowAboutPopup());
@@ -80,6 +103,8 @@ namespace ShadinKeyboard
             contextMenu.Items.Add(miAvro);
             contextMenu.Items.Add(miEnglish);
             contextMenu.Items.Add(miSep2);
+            contextMenu.Items.Add(miAutoStart);
+            contextMenu.Items.Add(miModeToast);
             contextMenu.Items.Add(miShowBar);
             contextMenu.Items.Add(miResetPos);
             contextMenu.Items.Add(miExit);
@@ -123,22 +148,89 @@ namespace ShadinKeyboard
 
             UpdateTrayCheckmarks(engine.CurrentMode);
 
-            // Also attach right-click menu on the floating bar for quick access to Updater & Layout
+            // Attach right-click menu on the floating bar
             barForm.ContextMenuStrip = contextMenu;
 
-            // Startup: Show Bijoy-style middle splash popup for 1.8 seconds, then open the topbar!
-            AboutPopupForm splash = new AboutPopupForm();
-            splash.ShowAsSplash(1800, () =>
+            if (isStartupLaunch)
             {
+                // Launched automatically at Windows startup: reveal topbar quietly without stealing focus
                 Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                barForm.Location = new Point((wa.Width - barForm.Width) / 2, 8);
-                barForm.Show();
-                barForm.BringToFront();
-                barForm.Activate();
-            });
+                barForm.Location = new Point((wa.Width - barForm.Width) / 2, 10);
+                barForm.ShowWithFade(false);
+            }
+            else
+            {
+                // Normal launch: Show animated Bijoy-style middle splash popup, then reveal the topbar!
+                AboutPopupForm splash = new AboutPopupForm();
+                splash.ShowAsSplash(1800, () =>
+                {
+                    Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                    barForm.Location = new Point((wa.Width - barForm.Width) / 2, 10);
+                    barForm.ShowWithFade(true);
+                });
+            }
 
-            // Silent background update check after startup (notifies only if a newer GitHub Release exists)
             StartBackgroundUpdateCheck();
+        }
+
+        private static void EnsureDefaultAutoStartOnFirstRun()
+        {
+            try
+            {
+                using (RegistryKey prefKey = Registry.CurrentUser.CreateSubKey(PrefsRegKeyPath))
+                {
+                    if (prefKey != null)
+                    {
+                        object initVal = prefKey.GetValue("autoStartInitialized");
+                        if (initVal == null)
+                        {
+                            SetAutoStart(true);
+                            prefKey.SetValue("autoStartInitialized", 1, RegistryValueKind.DWord);
+                        }
+                        else if (IsAutoStartEnabled())
+                        {
+                            // Keep startup path synchronized with current executable location
+                            SetAutoStart(true);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static bool IsAutoStartEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunRegKeyPath, false))
+                {
+                    if (key == null) return false;
+                    object val = key.GetValue(RunValueName);
+                    return val != null && !string.IsNullOrWhiteSpace(val.ToString());
+                }
+            }
+            catch { return false; }
+        }
+
+        public static void SetAutoStart(bool enable)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunRegKeyPath))
+                {
+                    if (key == null) return;
+                    if (enable)
+                    {
+                        string cmd = "\"" + Application.ExecutablePath + "\" --startup";
+                        key.SetValue(RunValueName, cmd, RegistryValueKind.String);
+                    }
+                    else
+                    {
+                        key.DeleteValue(RunValueName, false);
+                    }
+                }
+            }
+            catch { }
         }
 
         private ReleaseInfo pendingUpdateInfo = null;
@@ -227,10 +319,23 @@ namespace ShadinKeyboard
         private const string MutexName = "ShadinKeyboard_SingletonMutex_2026";
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            bool isStartupLaunch = false;
+            if (args != null)
+            {
+                foreach (string a in args)
+                {
+                    if (string.Equals(a, "--startup", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isStartupLaunch = true;
+                        break;
+                    }
+                }
+            }
 
             bool createdNew;
             Mutex appMutex = new Mutex(true, MutexName, out createdNew);
@@ -245,7 +350,7 @@ namespace ShadinKeyboard
 
             try
             {
-                Application.Run(new TrayAppContext(appMutex));
+                Application.Run(new TrayAppContext(appMutex, isStartupLaunch));
             }
             catch (Exception ex)
             {
