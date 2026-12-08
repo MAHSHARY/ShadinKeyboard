@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Windows.Forms;
 
@@ -8,9 +10,13 @@ namespace ShadinKeyboard
 {
     public class NoteManagerForm : Form
     {
-        private TabControl tabControl;
-        private TabPage tabNotes;
-        private TabPage tabConverter;
+        private Panel pnlHeader;
+        private Button btnTabNotes;
+        private Button btnTabConverter;
+        private Panel pnlBody;
+        private Panel pnlNotesPage;
+        private Panel pnlConverterPage;
+        private int activeTabIndex = 0;
 
         private ListBox lstNotes;
         private TextBox txtSearch;
@@ -20,6 +26,7 @@ namespace ShadinKeyboard
         private Button btnSaveNote;
         private Button btnDeleteNote;
         private Button btnExportNote;
+        private Button btnCopyNote;
         private Label lblStats;
 
         private List<NoteItem> notesList = new List<NoteItem>();
@@ -37,25 +44,50 @@ namespace ShadinKeyboard
         {
             InitializeComponent();
             LoadNotesData();
+            SelectTab(0);
         }
 
         public void SelectTab(int index)
         {
-            if (index >= 0 && index < tabControl.TabPages.Count)
+            activeTabIndex = (index == 1) ? 1 : 0;
+            if (pnlNotesPage != null && pnlConverterPage != null)
             {
-                tabControl.SelectedIndex = index;
+                pnlNotesPage.Visible = (activeTabIndex == 0);
+                pnlConverterPage.Visible = (activeTabIndex == 1);
             }
+            UpdateTabButtons();
+        }
+
+        private void UpdateTabButtons()
+        {
+            if (btnTabNotes == null || btnTabConverter == null) return;
+            bool isNotes = (activeTabIndex == 0);
+
+            btnTabNotes.BackColor = isNotes ? Color.FromArgb(0, 155, 115) : Color.FromArgb(30, 38, 54);
+            btnTabNotes.ForeColor = isNotes ? Color.White : Color.FromArgb(180, 196, 220);
+
+            btnTabConverter.BackColor = !isNotes ? Color.FromArgb(14, 130, 195) : Color.FromArgb(30, 38, 54);
+            btnTabConverter.ForeColor = !isNotes ? Color.White : Color.FromArgb(180, 196, 220);
         }
 
         private void InitializeComponent()
         {
-            this.Text = "স্বাধীন কীবোর্ড - নোট ম্যানেজার ও কনভার্টার (Shadin Keyboard)";
-            this.Size = new Size(860, 560);
-            this.MinimumSize = new Size(720, 450);
+            this.Text = "স্বাধীন নোটপ্যাড ও কনভার্টার — Shadin Keyboard";
+            this.Size = new Size(920, 600);
+            this.MinimumSize = new Size(760, 490);
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(30, 30, 46);
+            this.BackColor = Color.FromArgb(24, 30, 44);
             this.ForeColor = Color.White;
-            this.Font = new Font("Segoe UI", 9.5f);
+            this.Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Regular);
+            this.KeyPreview = true;
+            this.KeyDown += (s, e) =>
+            {
+                if (e.Control && e.KeyCode == Keys.S && activeTabIndex == 0)
+                {
+                    e.SuppressKeyPress = true;
+                    SaveCurrentNote();
+                }
+            };
 
             try
             {
@@ -72,67 +104,205 @@ namespace ShadinKeyboard
                 }
             }
 
-            tabControl = new TabControl
+            // 1. Sleek Top Studio Header
+            pnlHeader = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 52,
+                BackColor = Color.FromArgb(17, 22, 34),
+                Padding = new Padding(14, 10, 14, 10)
+            };
+
+            var pnlLogoBadge = new Panel
+            {
+                Location = new Point(14, 10),
+                Size = new Size(32, 32),
+                BackColor = Color.Transparent
+            };
+            pnlLogoBadge.Paint += OnPaintMiniBadge;
+
+            var lblBrand = new Label
+            {
+                Text = "স্বাধীন নোটপ্যাড ও কনভার্টার",
+                Font = BengaliFontHelper.GetFont(12.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(240, 248, 255),
+                Location = new Point(54, 11),
+                AutoSize = true
+            };
+
+            btnTabConverter = new Button
+            {
+                Text = "রূপান্তরকারী (Converter)",
+                Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold),
+                FlatStyle = FlatStyle.Flat,
+                Dock = DockStyle.Right,
+                Width = 178,
+                Cursor = Cursors.Hand
+            };
+            btnTabConverter.FlatAppearance.BorderSize = 0;
+            btnTabConverter.Click += (s, e) => SelectTab(1);
+
+            var pnlTabSpacer = new Panel
+            {
+                Dock = DockStyle.Right,
+                Width = 8,
+                BackColor = Color.Transparent
+            };
+
+            btnTabNotes = new Button
+            {
+                Text = "নোটপ্যাড (NotePad)",
+                Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold),
+                FlatStyle = FlatStyle.Flat,
+                Dock = DockStyle.Right,
+                Width = 158,
+                Cursor = Cursors.Hand
+            };
+            btnTabNotes.FlatAppearance.BorderSize = 0;
+            btnTabNotes.Click += (s, e) => SelectTab(0);
+
+            pnlHeader.Controls.Add(pnlLogoBadge);
+            pnlHeader.Controls.Add(lblBrand);
+            pnlHeader.Controls.Add(btnTabNotes);
+            pnlHeader.Controls.Add(pnlTabSpacer);
+            pnlHeader.Controls.Add(btnTabConverter);
+
+            // 2. Main Body Container
+            pnlBody = new Panel
             {
                 Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Regular)
+                BackColor = Color.FromArgb(24, 30, 44)
             };
 
-            tabNotes = new TabPage("📝 নোটপ্যাড (NotePad)")
+            pnlNotesPage = new Panel
             {
-                BackColor = Color.FromArgb(30, 30, 46)
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(24, 30, 44)
             };
             InitNotesTab();
-            tabControl.TabPages.Add(tabNotes);
 
-            tabConverter = new TabPage("🔄 রূপান্তরকারী (Converter)")
+            pnlConverterPage = new Panel
             {
-                BackColor = Color.FromArgb(30, 30, 46)
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(24, 30, 44)
             };
             InitConverterTab();
-            tabControl.TabPages.Add(tabConverter);
 
-            this.Controls.Add(tabControl);
+            pnlBody.Controls.Add(pnlNotesPage);
+            pnlBody.Controls.Add(pnlConverterPage);
+
+            this.Controls.Add(pnlBody);
+            this.Controls.Add(pnlHeader);
+        }
+
+        private void OnPaintMiniBadge(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            RectangleF r = new RectangleF(1, 1, 29, 29);
+            using (GraphicsPath p = new GraphicsPath())
+            {
+                float d = 14f;
+                p.AddArc(r.X, r.Y, d, d, 180, 90);
+                p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                p.CloseFigure();
+
+                using (LinearGradientBrush b = new LinearGradientBrush(r,
+                    Color.FromArgb(13, 71, 161),
+                    Color.FromArgb(0, 175, 145),
+                    45f))
+                using (Pen gold = new Pen(Color.FromArgb(255, 215, 0), 1.4f))
+                {
+                    g.FillPath(b, p);
+                    g.DrawPath(gold, p);
+                }
+            }
+
+            using (Font f = BengaliFontHelper.GetFont(11f, FontStyle.Bold))
+            using (StringFormat sf = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoClip
+            })
+            {
+                g.DrawString("স্বা", f, Brushes.White, new RectangleF(r.X, r.Y + 2f, r.Width, r.Height), sf);
+            }
         }
 
         private void InitNotesTab()
         {
+            // Sidebar
             var pnlSidebar = new Panel
             {
                 Dock = DockStyle.Left,
-                Width = 240,
-                BackColor = Color.FromArgb(24, 24, 37),
-                Padding = new Padding(10)
+                Width = 264,
+                BackColor = Color.FromArgb(19, 24, 36),
+                Padding = new Padding(12)
+            };
+
+            var pnlSearchWrap = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                BackColor = Color.FromArgb(30, 38, 56),
+                Padding = new Padding(8, 6, 8, 6)
             };
 
             txtSearch = new TextBox
             {
-                Dock = DockStyle.Top,
-                BackColor = Color.FromArgb(49, 50, 68),
-                ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 9f)
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(30, 38, 56),
+                ForeColor = Color.FromArgb(165, 182, 210),
+                BorderStyle = BorderStyle.None,
+                Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Regular),
+                Text = "নোট খুঁজুন..."
             };
-            txtSearch.Text = "Search notes...";
-            txtSearch.GotFocus += (s, e) => { if (txtSearch.Text == "Search notes...") txtSearch.Text = ""; };
-            txtSearch.LostFocus += (s, e) => { if (string.IsNullOrWhiteSpace(txtSearch.Text)) txtSearch.Text = "Search notes..."; };
+            txtSearch.GotFocus += (s, e) =>
+            {
+                if (txtSearch.Text == "নোট খুঁজুন...")
+                {
+                    txtSearch.Text = "";
+                    txtSearch.ForeColor = Color.White;
+                }
+            };
+            txtSearch.LostFocus += (s, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(txtSearch.Text))
+                {
+                    txtSearch.Text = "নোট খুঁজুন...";
+                    txtSearch.ForeColor = Color.FromArgb(165, 182, 210);
+                }
+            };
             txtSearch.TextChanged += (s, e) => FilterNotesList();
+            pnlSearchWrap.Controls.Add(txtSearch);
+
+            var pnlSideSpacer = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 10,
+                BackColor = Color.Transparent
+            };
 
             var pnlSideButtons = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 36,
-                Padding = new Padding(0, 4, 0, 0)
+                Height = 42,
+                Padding = new Padding(0, 8, 0, 0)
             };
 
-            btnNewNote = CreateStyledButton("+ নতুন নোট", Color.FromArgb(137, 180, 250), Color.FromArgb(30, 30, 46));
+            btnNewNote = CreateStyledButton("+ নতুন নোট", Color.FromArgb(0, 155, 115), Color.White);
             btnNewNote.Dock = DockStyle.Left;
-            btnNewNote.Width = 105;
+            btnNewNote.Width = 122;
             btnNewNote.Click += (s, e) => CreateNewNote();
 
-            btnDeleteNote = CreateStyledButton("🗑 মুছুন", Color.FromArgb(243, 139, 168), Color.FromArgb(30, 30, 46));
+            btnDeleteNote = CreateStyledButton("মুছুন", Color.FromArgb(190, 62, 82), Color.White);
             btnDeleteNote.Dock = DockStyle.Right;
-            btnDeleteNote.Width = 105;
+            btnDeleteNote.Width = 108;
             btnDeleteNote.Click += (s, e) => DeleteCurrentNote();
 
             pnlSideButtons.Controls.Add(btnNewNote);
@@ -141,84 +311,110 @@ namespace ShadinKeyboard
             lstNotes = new ListBox
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(30, 30, 46),
-                ForeColor = Color.FromArgb(205, 214, 244),
+                BackColor = Color.FromArgb(19, 24, 36),
+                ForeColor = Color.White,
                 BorderStyle = BorderStyle.None,
-                Font = BengaliFontHelper.GetFont(10.5f, FontStyle.Regular),
-                ItemHeight = 26
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = 56,
+                IntegralHeight = false
             };
+            lstNotes.DrawItem += OnDrawNoteCard;
             lstNotes.SelectedIndexChanged += (s, e) => OnNoteSelected();
 
             pnlSidebar.Controls.Add(lstNotes);
             pnlSidebar.Controls.Add(pnlSideButtons);
-            pnlSidebar.Controls.Add(txtSearch);
+            pnlSidebar.Controls.Add(pnlSideSpacer);
+            pnlSidebar.Controls.Add(pnlSearchWrap);
 
+            // Right Editor Area
             var pnlEditor = new Panel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Padding(12)
+                BackColor = Color.FromArgb(24, 30, 44),
+                Padding = new Padding(16, 14, 16, 12)
             };
 
             var pnlTopBar = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 40
+                Height = 42,
+                Padding = new Padding(0, 0, 0, 6)
+            };
+
+            var pnlTitleBoxWrap = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(32, 40, 58),
+                Padding = new Padding(10, 6, 10, 4)
             };
 
             txtTitle = new TextBox
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(49, 50, 68),
+                BackColor = Color.FromArgb(32, 40, 58),
                 ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
+                BorderStyle = BorderStyle.None,
                 Font = BengaliFontHelper.GetFont(12f, FontStyle.Bold)
             };
+            pnlTitleBoxWrap.Controls.Add(txtTitle);
 
-            btnSaveNote = CreateStyledButton("💾 সংরক্ষণ (Save)", Color.FromArgb(166, 227, 161), Color.FromArgb(30, 30, 46));
+            btnSaveNote = CreateStyledButton("সংরক্ষণ (Ctrl+S)", Color.FromArgb(46, 185, 130), Color.White);
             btnSaveNote.Dock = DockStyle.Right;
-            btnSaveNote.Width = 140;
+            btnSaveNote.Width = 132;
             btnSaveNote.Click += (s, e) => SaveCurrentNote();
 
-            btnExportNote = CreateStyledButton("📤 এক্সপোর্ট (.txt)", Color.FromArgb(148, 226, 213), Color.FromArgb(30, 30, 46));
+            var sp1 = new Panel { Dock = DockStyle.Right, Width = 6, BackColor = Color.Transparent };
+
+            btnCopyNote = CreateStyledButton("কপি", Color.FromArgb(46, 62, 90), Color.White);
+            btnCopyNote.Dock = DockStyle.Right;
+            btnCopyNote.Width = 68;
+            btnCopyNote.Click += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(txtContent.Text))
+                {
+                    Clipboard.SetText(txtContent.Text);
+                    lblStats.Text = "ক্লিপবোর্ডে কপি হয়েছে!   |   " + GetStatsText();
+                }
+            };
+
+            var sp2 = new Panel { Dock = DockStyle.Right, Width = 6, BackColor = Color.Transparent };
+
+            btnExportNote = CreateStyledButton("এক্সপোর্ট (.txt)", Color.FromArgb(40, 120, 175), Color.White);
             btnExportNote.Dock = DockStyle.Right;
-            btnExportNote.Width = 130;
+            btnExportNote.Width = 112;
             btnExportNote.Click += (s, e) => ExportCurrentNote();
 
-            pnlTopBar.Controls.Add(txtTitle);
+            var sp3 = new Panel { Dock = DockStyle.Right, Width = 10, BackColor = Color.Transparent };
+
+            pnlTopBar.Controls.Add(pnlTitleBoxWrap);
+            pnlTopBar.Controls.Add(sp3);
+            pnlTopBar.Controls.Add(btnCopyNote);
+            pnlTopBar.Controls.Add(sp2);
             pnlTopBar.Controls.Add(btnExportNote);
+            pnlTopBar.Controls.Add(sp1);
             pnlTopBar.Controls.Add(btnSaveNote);
 
-            lblStats = new Label
-            {
-                Dock = DockStyle.Bottom,
-                Height = 25,
-                ForeColor = Color.FromArgb(166, 173, 200),
-                Font = new Font("Segoe UI", 8.5f),
-                Text = "শব্দ: ০ | বর্ণ: ০"
-            };
-
-            txtContent = new TextBox
-            {
-                Dock = DockStyle.Fill,
-                Multiline = true,
-                ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(30, 30, 46),
-                ForeColor = Color.FromArgb(205, 214, 244),
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = BengaliFontHelper.GetFont(11.5f, FontStyle.Regular)
-            };
-            txtContent.TextChanged += (s, e) => UpdateTextStats();
-
-            // Quick Bengali Symbols & Conjuncts Insertion Strip
+            // Quick Bengali Symbols Strip
             var pnlSymbols = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 32,
-                BackColor = Color.FromArgb(38, 40, 58),
-                Padding = new Padding(2, 3, 2, 3),
+                Height = 36,
+                BackColor = Color.FromArgb(30, 38, 56),
+                Padding = new Padding(6, 5, 6, 5),
                 WrapContents = false,
                 AutoScroll = true
             };
+
+            var lblSymTitle = new Label
+            {
+                Text = "চিহ্ন:",
+                Font = BengaliFontHelper.GetFont(9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(148, 226, 213),
+                AutoSize = true,
+                Padding = new Padding(2, 4, 6, 0)
+            };
+            pnlSymbols.Controls.Add(lblSymTitle);
+
             string[] quickSymbols = new string[] { "৳", "।", "ঁ", "ং", "ঃ", "ৎ", "ক্ষ", "জ্ঞ", "—", "‘", "’", "“", "”" };
             foreach (string sym in quickSymbols)
             {
@@ -226,15 +422,16 @@ namespace ShadinKeyboard
                 var btnSym = new Button
                 {
                     Text = sCopy,
-                    Size = new Size(30, 24),
+                    Size = new Size(32, 24),
                     FlatStyle = FlatStyle.Flat,
-                    BackColor = Color.FromArgb(52, 56, 78),
-                    ForeColor = Color.FromArgb(230, 240, 255),
-                    Font = BengaliFontHelper.GetFont(10f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(44, 54, 78),
+                    ForeColor = Color.FromArgb(235, 245, 255),
+                    Font = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold),
                     Margin = new Padding(2, 0, 2, 0),
                     Cursor = Cursors.Hand
                 };
                 btnSym.FlatAppearance.BorderSize = 0;
+                btnSym.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 150, 115);
                 btnSym.Click += (s, e) =>
                 {
                     int pos = txtContent.SelectionStart;
@@ -245,13 +442,114 @@ namespace ShadinKeyboard
                 pnlSymbols.Controls.Add(btnSym);
             }
 
-            pnlEditor.Controls.Add(txtContent);
+            var pnlSymSpacer = new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Color.Transparent };
+
+            lblStats = new Label
+            {
+                Dock = DockStyle.Bottom,
+                Height = 26,
+                ForeColor = Color.FromArgb(148, 226, 213),
+                Font = BengaliFontHelper.GetFont(9f, FontStyle.Regular),
+                TextAlign = ContentAlignment.MiddleRight,
+                Text = "শব্দ: 0  |  বর্ণ: 0"
+            };
+
+            var pnlContentCard = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(28, 35, 52),
+                Padding = new Padding(12)
+            };
+
+            txtContent = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Color.FromArgb(28, 35, 52),
+                ForeColor = Color.FromArgb(228, 236, 248),
+                BorderStyle = BorderStyle.None,
+                Font = BengaliFontHelper.GetFont(11.5f, FontStyle.Regular)
+            };
+            txtContent.TextChanged += (s, e) => UpdateTextStats();
+            pnlContentCard.Controls.Add(txtContent);
+
+            pnlEditor.Controls.Add(pnlContentCard);
             pnlEditor.Controls.Add(lblStats);
+            pnlEditor.Controls.Add(pnlSymSpacer);
             pnlEditor.Controls.Add(pnlSymbols);
             pnlEditor.Controls.Add(pnlTopBar);
 
-            tabNotes.Controls.Add(pnlEditor);
-            tabNotes.Controls.Add(pnlSidebar);
+            pnlNotesPage.Controls.Add(pnlEditor);
+            pnlNotesPage.Controls.Add(pnlSidebar);
+        }
+
+        private void OnDrawNoteCard(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= lstNotes.Items.Count) return;
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            // Clear row background
+            using (SolidBrush bgClear = new SolidBrush(Color.FromArgb(19, 24, 36)))
+            {
+                g.FillRectangle(bgClear, e.Bounds);
+            }
+
+            NoteItem note = lstNotes.Items[e.Index] as NoteItem;
+            if (note == null) return;
+
+            bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            RectangleF cardRect = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 3, e.Bounds.Width - 6, e.Bounds.Height - 6);
+
+            Color cardBg = isSelected ? Color.FromArgb(34, 48, 70) : Color.FromArgb(26, 33, 50);
+            Color cardBorder = isSelected ? Color.FromArgb(0, 175, 130) : Color.FromArgb(40, 50, 72);
+
+            using (GraphicsPath cardPath = GetRoundedRect(cardRect, 7f))
+            using (SolidBrush cardBrush = new SolidBrush(cardBg))
+            using (Pen borderPen = new Pen(cardBorder, isSelected ? 1.4f : 1f))
+            {
+                g.FillPath(cardBrush, cardPath);
+                g.DrawPath(borderPen, cardPath);
+            }
+
+            // Left accent indicator when selected
+            if (isSelected)
+            {
+                using (SolidBrush bar = new SolidBrush(Color.FromArgb(0, 200, 145)))
+                {
+                    g.FillRectangle(bar, cardRect.X + 2, cardRect.Y + 8, 3.5f, cardRect.Height - 16);
+                }
+            }
+
+            string title = string.IsNullOrWhiteSpace(note.Title) ? "শিরোনামহীন নোট" : note.Title;
+            string preview = string.IsNullOrWhiteSpace(note.Content)
+                ? "খালি নোট..."
+                : note.Content.Replace("\r", " ").Replace("\n", " ").Trim();
+            if (preview.Length > 34) preview = preview.Substring(0, 34) + "...";
+
+            using (StringFormat sf = new StringFormat
+            {
+                Alignment = StringAlignment.Near,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip
+            })
+            {
+                using (Font fTitle = BengaliFontHelper.GetFont(10f, FontStyle.Bold))
+                using (SolidBrush bTitle = new SolidBrush(isSelected ? Color.White : Color.FromArgb(215, 228, 245)))
+                {
+                    g.DrawString(title, fTitle, bTitle, new RectangleF(cardRect.X + 10, cardRect.Y + 4, cardRect.Width - 16, 22), sf);
+                }
+
+                using (Font fPrev = BengaliFontHelper.GetFont(8.5f, FontStyle.Regular))
+                using (SolidBrush bPrev = new SolidBrush(Color.FromArgb(145, 165, 195)))
+                {
+                    g.DrawString(preview, fPrev, bPrev, new RectangleF(cardRect.X + 10, cardRect.Y + 26, cardRect.Width - 16, 18), sf);
+                }
+            }
         }
 
         private void InitConverterTab()
@@ -259,48 +557,55 @@ namespace ShadinKeyboard
             var pnlContainer = new Panel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Padding(15)
+                Padding = new Padding(18),
+                BackColor = Color.FromArgb(24, 30, 44)
             };
 
             var lblIn = new Label
             {
-                Text = "মূল টেক্সট (Source Text - Paste SutonnyMJ ANSI or Unicode):",
+                Text = "মূল টেক্সট (এখানে বিজয় ক্লাসিক বা ইউনিকোড লেখা পেস্ট করুন):",
                 Dock = DockStyle.Top,
-                Height = 24,
-                ForeColor = Color.FromArgb(137, 180, 250),
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+                Height = 26,
+                ForeColor = Color.FromArgb(148, 226, 213),
+                Font = BengaliFontHelper.GetFont(10f, FontStyle.Bold)
             };
 
-            txtConvInput = new TextBox
+            var pnlInCard = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 150,
+                Height = 156,
+                BackColor = Color.FromArgb(30, 38, 56),
+                Padding = new Padding(10)
+            };
+            txtConvInput = new TextBox
+            {
+                Dock = DockStyle.Fill,
                 Multiline = true,
                 ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(49, 50, 68),
+                BackColor = Color.FromArgb(30, 38, 56),
                 ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 10.5f)
+                BorderStyle = BorderStyle.None,
+                Font = BengaliFontHelper.GetFont(11f, FontStyle.Regular)
             };
+            pnlInCard.Controls.Add(txtConvInput);
 
             var pnlButtons = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 48,
-                Padding = new Padding(0, 8, 0, 8),
-                AutoSize = false
+                Height = 50,
+                Padding = new Padding(0, 9, 0, 9)
             };
 
-            btnToUnicode = CreateStyledButton("➡️ বিজয় ক্লাসিক থেকে ইউনিকোড (Classic -> Unicode)", Color.FromArgb(137, 180, 250), Color.FromArgb(30, 30, 46));
-            btnToUnicode.Size = new Size(330, 32);
+            btnToUnicode = CreateStyledButton("বিজয় ক্লাসিক ➔ ইউনিকোড", Color.FromArgb(0, 155, 115), Color.White);
+            btnToUnicode.Size = new Size(220, 32);
             btnToUnicode.Click += (s, e) => ConvertText(true);
 
-            btnToClassic = CreateStyledButton("⬅️ ইউনিকোড থেকে বিজয় ক্লাসিক (Unicode -> Classic)", Color.FromArgb(250, 179, 135), Color.FromArgb(30, 30, 46));
-            btnToClassic.Size = new Size(330, 32);
+            btnToClassic = CreateStyledButton("ইউনিকোড ➔ বিজয় ক্লাসিক", Color.FromArgb(25, 120, 190), Color.White);
+            btnToClassic.Size = new Size(220, 32);
             btnToClassic.Click += (s, e) => ConvertText(false);
 
-            btnClearConv = CreateStyledButton("🧹 পরিষ্কার", Color.FromArgb(108, 112, 134), Color.White);
-            btnClearConv.Size = new Size(80, 32);
+            btnClearConv = CreateStyledButton("পরিষ্কার করুন", Color.FromArgb(62, 74, 98), Color.White);
+            btnClearConv.Size = new Size(120, 32);
             btnClearConv.Click += (s, e) => { txtConvInput.Clear(); txtConvOutput.Clear(); };
 
             pnlButtons.Controls.Add(btnToUnicode);
@@ -311,21 +616,21 @@ namespace ShadinKeyboard
             {
                 Text = "রূপান্তরিত টেক্সট (Converted Output):",
                 Dock = DockStyle.Top,
-                Height = 24,
-                ForeColor = Color.FromArgb(166, 227, 161),
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+                Height = 26,
+                ForeColor = Color.FromArgb(255, 215, 0),
+                Font = BengaliFontHelper.GetFont(10f, FontStyle.Bold)
             };
 
             var pnlBottomActions = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 40,
-                Padding = new Padding(0, 6, 0, 0)
+                Height = 44,
+                Padding = new Padding(0, 10, 0, 0)
             };
 
-            btnCopyOutput = CreateStyledButton("📋 ফলাফল কপি করুন (Copy)", Color.FromArgb(166, 227, 161), Color.FromArgb(30, 30, 46));
+            btnCopyOutput = CreateStyledButton("ফলাফল কপি করুন", Color.FromArgb(46, 185, 130), Color.White);
             btnCopyOutput.Dock = DockStyle.Left;
-            btnCopyOutput.Width = 200;
+            btnCopyOutput.Width = 170;
             btnCopyOutput.Click += (s, e) =>
             {
                 if (!string.IsNullOrEmpty(txtConvOutput.Text))
@@ -335,46 +640,56 @@ namespace ShadinKeyboard
                 }
             };
 
-            btnSendToNote = CreateStyledButton("📥 নোটপ্যাডে পাঠান (Send to Note)", Color.FromArgb(203, 166, 247), Color.FromArgb(30, 30, 46));
+            var spB = new Panel { Dock = DockStyle.Left, Width = 10, BackColor = Color.Transparent };
+
+            btnSendToNote = CreateStyledButton("নোটপ্যাডে পাঠান", Color.FromArgb(95, 110, 195), Color.White);
             btnSendToNote.Dock = DockStyle.Left;
-            btnSendToNote.Width = 220;
+            btnSendToNote.Width = 175;
             btnSendToNote.Click += (s, e) =>
             {
                 if (!string.IsNullOrEmpty(txtConvOutput.Text))
                 {
                     var newNote = new NoteItem
                     {
-                        Title = "রূপান্তরিত টেক্সট (Converted Note)",
+                        Title = "রূপান্তরিত নোট",
                         Content = txtConvOutput.Text
                     };
                     NoteStorage.SaveNote(newNote);
                     LoadNotesData();
-                    tabControl.SelectedIndex = 0;
+                    SelectTab(0);
                 }
             };
 
             pnlBottomActions.Controls.Add(btnSendToNote);
+            pnlBottomActions.Controls.Add(spB);
             pnlBottomActions.Controls.Add(btnCopyOutput);
 
+            var pnlOutCard = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(30, 38, 56),
+                Padding = new Padding(10)
+            };
             txtConvOutput = new TextBox
             {
                 Dock = DockStyle.Fill,
                 Multiline = true,
                 ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(49, 50, 68),
-                ForeColor = Color.FromArgb(205, 214, 244),
-                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.FromArgb(30, 38, 56),
+                ForeColor = Color.FromArgb(228, 236, 248),
+                BorderStyle = BorderStyle.None,
                 Font = BengaliFontHelper.GetFont(11.5f, FontStyle.Regular)
             };
+            pnlOutCard.Controls.Add(txtConvOutput);
 
-            pnlContainer.Controls.Add(txtConvOutput);
+            pnlContainer.Controls.Add(pnlOutCard);
             pnlContainer.Controls.Add(pnlBottomActions);
             pnlContainer.Controls.Add(lblOut);
             pnlContainer.Controls.Add(pnlButtons);
-            pnlContainer.Controls.Add(txtConvInput);
+            pnlContainer.Controls.Add(pnlInCard);
             pnlContainer.Controls.Add(lblIn);
 
-            tabConverter.Controls.Add(pnlContainer);
+            pnlConverterPage.Controls.Add(pnlContainer);
         }
 
         private Button CreateStyledButton(string text, Color bg, Color fg)
@@ -382,12 +697,12 @@ namespace ShadinKeyboard
             var btn = new Button
             {
                 Text = text,
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Font = BengaliFontHelper.GetFont(9f, FontStyle.Bold),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = bg,
                 ForeColor = fg,
                 Cursor = Cursors.Hand,
-                Margin = new Padding(3, 0, 3, 0)
+                Margin = new Padding(0, 0, 8, 0)
             };
             btn.FlatAppearance.BorderSize = 0;
             return btn;
@@ -407,7 +722,7 @@ namespace ShadinKeyboard
         {
             lstNotes.Items.Clear();
             string q = txtSearch.Text;
-            if (q == "Search notes...") q = "";
+            if (q == "নোট খুঁজুন..." || q == "Search notes...") q = "";
 
             foreach (var note in notesList)
             {
@@ -428,6 +743,8 @@ namespace ShadinKeyboard
                 currentNote = note;
                 txtTitle.Text = note.Title;
                 txtContent.Text = note.Content;
+                txtContent.SelectionStart = 0;
+                txtContent.SelectionLength = 0;
                 UpdateTextStats();
             }
         }
@@ -459,7 +776,7 @@ namespace ShadinKeyboard
             if (sel >= 0 && sel < lstNotes.Items.Count)
                 lstNotes.SelectedIndex = sel;
 
-            MessageBox.Show("নোট সফলভাবে সংরক্ষিত হয়েছে! (Note saved)", "স্বাধীন কীবোর্ড", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            lblStats.Text = "সংরক্ষিত হয়েছে!   |   " + GetStatsText();
         }
 
         private void DeleteCurrentNote()
@@ -498,12 +815,17 @@ namespace ShadinKeyboard
             }
         }
 
-        private void UpdateTextStats()
+        private string GetStatsText()
         {
             string text = txtContent.Text;
             int charCount = text.Length;
             int wordCount = string.IsNullOrWhiteSpace(text) ? 0 : text.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
-            lblStats.Text = "শব্দ: " + wordCount + " | বর্ণ: " + charCount;
+            return "শব্দ: " + wordCount + "  |  বর্ণ: " + charCount;
+        }
+
+        private void UpdateTextStats()
+        {
+            lblStats.Text = GetStatsText();
         }
 
         private void ConvertText(bool toUnicode)
@@ -516,13 +838,21 @@ namespace ShadinKeyboard
             }
 
             if (toUnicode)
-            {
                 txtConvOutput.Text = BanglaConverter.AnsiToUnicode(input);
-            }
             else
-            {
                 txtConvOutput.Text = BanglaConverter.UnicodeToAnsi(input);
-            }
+        }
+
+        private static GraphicsPath GetRoundedRect(RectangleF r, float radius)
+        {
+            float d = radius * 2f;
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
         }
     }
 }

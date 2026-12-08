@@ -62,7 +62,7 @@ namespace ShadinKeyboard
             this.TopMost = true;
             this.ShowInTaskbar = false;
             this.StartPosition = FormStartPosition.Manual;
-            this.Size = new Size(370, 40);
+            this.Size = new Size(376, 40);
             this.BackColor = Color.FromArgb(18, 28, 36);
             this.DoubleBuffered = true;
 
@@ -135,7 +135,7 @@ namespace ShadinKeyboard
             pnlModePill = new Panel
             {
                 Location = new Point(118, 7),
-                Size = new Size(124, 26),
+                Size = new Size(130, 26),
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
             };
@@ -151,7 +151,7 @@ namespace ShadinKeyboard
             // 4. NotePad & Converter Button (Custom painted notepad icon)
             btnNotes = new Button
             {
-                Location = new Point(248, 7),
+                Location = new Point(254, 7),
                 Size = new Size(26, 26),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.Transparent,
@@ -167,7 +167,7 @@ namespace ShadinKeyboard
             // 5. Keyboard Layout Viewer Button (Custom painted mini keyboard icon)
             btnLayout = new Button
             {
-                Location = new Point(276, 7),
+                Location = new Point(282, 7),
                 Size = new Size(26, 26),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.Transparent,
@@ -183,7 +183,7 @@ namespace ShadinKeyboard
             // 6. Green Circular Minimize Button
             btnMinimize = new Button
             {
-                Location = new Point(306, 8),
+                Location = new Point(312, 8),
                 Size = new Size(24, 24),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.Transparent,
@@ -199,7 +199,7 @@ namespace ShadinKeyboard
             // 7. Sleek Red X Close Button
             btnClose = new Button
             {
-                Location = new Point(334, 8),
+                Location = new Point(340, 8),
                 Size = new Size(24, 24),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.Transparent,
@@ -354,14 +354,16 @@ namespace ShadinKeyboard
                 g.DrawPath(borderPen, path);
             }
 
-            // Status Dot
+            // Status Dot (exact center inside 26px pill: y = 9..17 -> mid 13)
             using (SolidBrush dotBrush = new SolidBrush(dotColor))
             {
-                g.FillEllipse(dotBrush, 9, 8.5f, 8.5f, 8.5f);
+                g.FillEllipse(dotBrush, 10, 9f, 8f, 8f);
             }
 
-            // Mode Text (vertical offset adjusted for Hind Siliguri baseline)
-            using (Font f = BengaliFontHelper.GetFont(9.5f, FontStyle.Bold))
+            // Mode Text: use Segoe UI for English, Hind Siliguri with baseline compensation for Bengali
+            bool isEng = (engine.CurrentMode == LayoutMode.English);
+            float yOffset = isEng ? 0.5f : (engine.CurrentMode == LayoutMode.AvroPhonetic ? 2.5f : 3.5f);
+            using (Font f = isEng ? new Font("Segoe UI", 9.2f, FontStyle.Bold) : BengaliFontHelper.GetFont(9.5f, FontStyle.Bold))
             using (SolidBrush txtBrush = new SolidBrush(Color.White))
             using (StringFormat sf = new StringFormat
             {
@@ -370,7 +372,7 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                g.DrawString(label, f, txtBrush, new RectangleF(22, 3.5f, pnlModePill.Width - 38, pnlModePill.Height), sf);
+                g.DrawString(label, f, txtBrush, new RectangleF(23, yOffset, pnlModePill.Width - 40, pnlModePill.Height), sf);
             }
 
             // Down Chevron

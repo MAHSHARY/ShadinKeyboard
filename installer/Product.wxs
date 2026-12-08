@@ -26,6 +26,11 @@
         <WixVariable Id="WixUIDialogBmp" Value="..\assets\wix_dialog_banner.bmp" />
         <WixVariable Id="WixUIBannerBmp" Value="..\assets\wix_top_banner.bmp" />
 
+        <!-- Preserve existing install path on upgrade -->
+        <Property Id="INSTALLFOLDER">
+            <RegistrySearch Id="FindInstallLocation" Root="HKCU" Key="Software\ShadinKeyboard" Name="InstallLocation" Type="raw" />
+        </Property>
+
         <!-- User-selectable Install Location Dialog (WixUI_InstallDir) & Launch on Finish -->
         <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
         <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Shadin Keyboard" />
@@ -36,8 +41,11 @@
                       ExeCommand=""
                       Return="asyncNoWait" />
         <UI>
-            <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg">NOT Installed</Publish>
+            <Publish Dialog="WelcomeDlg" Control="Next" Property="WixUI_InstallMode" Value="Update">WIX_UPGRADE_DETECTED</Publish>
+            <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg">WIX_UPGRADE_DETECTED</Publish>
+            <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg">NOT Installed AND NOT WIX_UPGRADE_DETECTED</Publish>
             <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
+            <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">WIX_UPGRADE_DETECTED</Publish>
             <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1</Publish>
         </UI>
 
@@ -91,6 +99,7 @@
                 <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
                 <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
                 <RegistryValue Root="HKCU" Key="Software\ShadinKeyboard" Name="appInstalled" Type="integer" Value="1" />
+                <RegistryValue Root="HKCU" Key="Software\ShadinKeyboard" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
                 <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="ShadinKeyboard" Type="string" Value="&quot;[INSTALLFOLDER]ShadinKeyboard.exe&quot; --startup" />
             </Component>
         </DirectoryRef>

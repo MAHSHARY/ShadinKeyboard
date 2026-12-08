@@ -53,6 +53,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo [3/3] Configuring Upgrade UI ('Update' prompt for existing installations)...
+powershell -ExecutionPolicy Bypass -File installer\ConfigureUpgradeUI.ps1 ShadinKeyboard_Setup.msi
+if errorlevel 1 (
+    echo ConfigureUpgradeUI.ps1 failed.
+    exit /b 1
+)
+
 echo.
 echo ========================================================
 echo   [SUCCESS] ShadinKeyboard_Setup.msi created!
