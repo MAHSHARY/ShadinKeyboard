@@ -22,8 +22,7 @@ namespace ShadinKeyboard
         private Action splashClosedCallback;
         private bool callbackInvoked = false;
         private bool isClosing = false;
-        private int targetTop = 0;
-        private int animTick = 0;
+        private bool dwmRounded = false;
 
         public AboutPopupForm()
         {
@@ -41,11 +40,6 @@ namespace ShadinKeyboard
                 this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             }
             catch { }
-
-            using (GraphicsPath rgnPath = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 16f))
-            {
-                this.Region = new Region(rgnPath);
-            }
 
             this.Cursor = Cursors.Hand;
             this.Click += (s, e) => Dismiss();
@@ -119,16 +113,25 @@ namespace ShadinKeyboard
             this.Activate();
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            dwmRounded = NativeInterop.ApplyCrispRoundedWindow(this.Handle, Color.FromArgb(80, 145, 165));
+            if (!dwmRounded)
+            {
+                using (GraphicsPath rgnPath = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 12f))
+                {
+                    this.Region = new Region(rgnPath);
+                }
+            }
+        }
+
         private void StartOpenAnimation()
         {
             if (isClosing || this.IsDisposed) return;
             StopAnimTimer();
 
-            targetTop = this.Top;
-            this.Top = targetTop + 16;
-            animTick = 0;
-            const int totalTicks = 14; // ~210ms smooth ease-out
-
+            this.Opacity = 0.0;
             animTimer = new Timer();
             animTimer.Interval = 15;
             animTimer.Tick += (s, e) =>
@@ -138,17 +141,15 @@ namespace ShadinKeyboard
                     StopAnimTimer();
                     return;
                 }
-                animTick++;
-                double t = Math.Min(1.0, (double)animTick / totalTicks);
-                double ease = 1.0 - Math.Pow(1.0 - t, 3.0);
-                this.Opacity = ease;
-                this.Top = targetTop + (int)Math.Round(16.0 * (1.0 - ease));
-
-                if (animTick >= totalTicks)
+                double next = this.Opacity + 0.09;
+                if (next >= 1.0)
                 {
                     this.Opacity = 1.0;
-                    this.Top = targetTop;
                     StopAnimTimer();
+                }
+                else
+                {
+                    this.Opacity = next;
                 }
             };
             animTimer.Start();
@@ -386,7 +387,7 @@ namespace ShadinKeyboard
                 using (Font verFont = new Font("Segoe UI", 11f, FontStyle.Bold))
                 using (SolidBrush verBrush = new SolidBrush(Color.FromArgb(255, 215, 0)))
                 {
-                    g.DrawString("Version 1.1.0", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
+                    g.DrawString("Version 1.2.0", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
                 }
 
                 using (Font yearFont = new Font("Segoe UI", 10.5f, FontStyle.Regular))
@@ -408,11 +409,13 @@ namespace ShadinKeyboard
                 g.DrawLine(greenLine, 35, 270, w - 35, 270);
             }
 
-            // Sleek Rounded Border
-            using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(1f, 1f, w - 2.5f, h - 2.5f), 15f))
-            using (Pen borderPen = new Pen(Color.FromArgb(80, 140, 160), 1.5f))
+            if (!dwmRounded)
             {
-                g.DrawPath(borderPen, borderPath);
+                using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(1f, 1f, w - 2.5f, h - 2.5f), 11f))
+                using (Pen borderPen = new Pen(Color.FromArgb(80, 140, 160), 1.5f))
+                {
+                    g.DrawPath(borderPen, borderPath);
+                }
             }
         }
 

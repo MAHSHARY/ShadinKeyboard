@@ -19,6 +19,7 @@ namespace ShadinKeyboard
         private Timer animTimer;
         private int holdTicks = 0;
         private int phase = 0; // 0 = fade in, 1 = hold, 2 = fade out
+        private bool dwmRounded = false;
 
         public ModeToastForm()
         {
@@ -30,10 +31,18 @@ namespace ShadinKeyboard
             this.DoubleBuffered = true;
             this.BackColor = Color.FromArgb(18, 24, 34);
             this.Opacity = 0.0;
+        }
 
-            using (GraphicsPath p = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 26f))
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            dwmRounded = NativeInterop.ApplyCrispRoundedWindow(this.Handle, accentColor);
+            if (!dwmRounded)
             {
-                this.Region = new Region(p);
+                using (GraphicsPath p = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 12f))
+                {
+                    this.Region = new Region(p);
+                }
             }
         }
 
@@ -87,6 +96,10 @@ namespace ShadinKeyboard
             phase = 0;
             holdTicks = 0;
             this.Opacity = 0.0;
+            if (this.IsHandleCreated)
+            {
+                dwmRounded = NativeInterop.ApplyCrispRoundedWindow(this.Handle, accentColor);
+            }
             if (!this.Visible)
             {
                 this.Show();
@@ -200,10 +213,13 @@ namespace ShadinKeyboard
                 }
             }
 
-            using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(1f, 1f, this.Width - 2.5f, this.Height - 2.5f), 25f))
-            using (Pen borderPen = new Pen(accentColor, 1.5f))
+            if (!dwmRounded)
             {
-                g.DrawPath(borderPen, borderPath);
+                using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(1f, 1f, this.Width - 2.5f, this.Height - 2.5f), 11f))
+                using (Pen borderPen = new Pen(accentColor, 1.5f))
+                {
+                    g.DrawPath(borderPen, borderPath);
+                }
             }
         }
 

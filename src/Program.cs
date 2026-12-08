@@ -77,7 +77,7 @@ namespace ShadinKeyboard
 
             var miShowBar = new ToolStripMenuItem("উইন্ডো বার প্রদর্শন / লুকান (Toggle Bar)", null, (s, e) =>
             {
-                if (barForm.Visible) barForm.Hide();
+                if (barForm.Visible) barForm.HideWithFade();
                 else barForm.ActivateFromTrayOrShortcut();
             });
 
@@ -139,7 +139,7 @@ namespace ShadinKeyboard
             };
             trayIcon.DoubleClick += (s, e) =>
             {
-                if (barForm.Visible) barForm.Hide();
+                if (barForm.Visible) barForm.HideWithFade();
                 else barForm.ActivateFromTrayOrShortcut();
             };
 
@@ -321,6 +321,7 @@ namespace ShadinKeyboard
         [STAThread]
         private static void Main(string[] args)
         {
+            NativeInterop.EnableDpiAwareness();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 

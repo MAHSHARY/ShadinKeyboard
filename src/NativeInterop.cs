@@ -91,6 +91,44 @@ namespace ShadinKeyboard
 
         public static readonly uint WM_SHADIN_ACTIVATE = RegisterWindowMessage("SHADIN_KEYBOARD_ACTIVATE_2026");
 
+        [DllImport("user32.dll")]
+        public static extern bool SetProcessDPIAware();
+
+        [DllImport("user32.dll")]
+        public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        public static void EnableDpiAwareness()
+        {
+            try
+            {
+                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+                if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return;
+            }
+            catch { }
+            try { SetProcessDPIAware(); } catch { }
+        }
+
+        public static bool ApplyCrispRoundedWindow(IntPtr hwnd, System.Drawing.Color borderColor, bool smallCorner = false)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                int pref = smallCorner ? 3 : 2; // 2 = DWMWCP_ROUND, 3 = DWMWCP_ROUNDSMALL
+                int hr = DwmSetWindowAttribute(hwnd, 33, ref pref, 4);
+                if (hr == 0)
+                {
+                    int bgr = (borderColor.B << 16) | (borderColor.G << 8) | borderColor.R;
+                    DwmSetWindowAttribute(hwnd, 34, ref bgr, 4);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct KBDLLHOOKSTRUCT
         {

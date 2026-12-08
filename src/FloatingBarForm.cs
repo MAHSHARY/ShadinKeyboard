@@ -38,6 +38,7 @@ namespace ShadinKeyboard
         private bool modePillHovered = false;
         private Timer fadeTimer;
         private bool suppressFirstToast = true;
+        private bool dwmRounded = false;
 
         public FloatingBarForm(KeyboardHook keyboardHook, LayoutEngine layoutEngine)
         {
@@ -64,11 +65,6 @@ namespace ShadinKeyboard
             this.Size = new Size(370, 40);
             this.BackColor = Color.FromArgb(18, 28, 36);
             this.DoubleBuffered = true;
-
-            using (GraphicsPath capsule = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 20f))
-            {
-                this.Region = new Region(capsule);
-            }
 
             try
             {
@@ -197,7 +193,7 @@ namespace ShadinKeyboard
             btnMinimize.FlatAppearance.MouseDownBackColor = Color.Transparent;
             btnMinimize.FlatAppearance.MouseOverBackColor = Color.Transparent;
             btnMinimize.Paint += OnPaintMinimizeButton;
-            btnMinimize.Click += (s, e) => this.Hide();
+            btnMinimize.Click += (s, e) => HideWithFade();
             toolTip.SetToolTip(btnMinimize, "টাস্কবার ট্রে-তে লুকান (Hide to Tray)");
 
             // 7. Sleek Red X Close Button
@@ -213,7 +209,7 @@ namespace ShadinKeyboard
             btnClose.FlatAppearance.MouseDownBackColor = Color.Transparent;
             btnClose.FlatAppearance.MouseOverBackColor = Color.Transparent;
             btnClose.Paint += OnPaintCloseButton;
-            btnClose.Click += (s, e) => this.Hide();
+            btnClose.Click += (s, e) => HideWithFade();
             toolTip.SetToolTip(btnClose, "কীবোর্ড লুকান (Hide) - পুনরায় খুলতে ডেস্কটপ বা ট্রে আইকনে ক্লিক করুন");
 
             this.MouseDown += OnDragMouseDown;
@@ -264,7 +260,8 @@ namespace ShadinKeyboard
         private void OnPaintLogo(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
             using (Font font = BengaliFontHelper.GetFont(13f, FontStyle.Bold))
@@ -275,13 +272,8 @@ namespace ShadinKeyboard
                 FormatFlags = StringFormatFlags.NoClip
             })
             {
-                RectangleF shadowR = new RectangleF(1, 1, pnlLogo.Width, pnlLogo.Height);
                 RectangleF rect = new RectangleF(0, 0, pnlLogo.Width, pnlLogo.Height);
-                using (SolidBrush sBrush = new SolidBrush(Color.FromArgb(140, 0, 0, 0)))
-                {
-                    g.DrawString("স্বাধীন", font, sBrush, shadowR, sf);
-                }
-                using (SolidBrush redBrush = new SolidBrush(Color.FromArgb(255, 72, 72)))
+                using (SolidBrush redBrush = new SolidBrush(Color.FromArgb(255, 82, 82)))
                 {
                     g.DrawString("স্বাধীন", font, redBrush, rect, sf);
                 }
@@ -291,7 +283,8 @@ namespace ShadinKeyboard
         private void OnPaintIconBadge(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
             RectangleF r = new RectangleF(1, 1, 21, 21);
@@ -321,7 +314,8 @@ namespace ShadinKeyboard
         private void OnPaintModePill(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
             RectangleF r = new RectangleF(0.5f, 0.5f, pnlModePill.Width - 1.5f, pnlModePill.Height - 1.5f);
@@ -393,10 +387,10 @@ namespace ShadinKeyboard
         private void OnPaintNotesButton(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // Pixel-aligned crisp vertical/horizontal lines
+            g.SmoothingMode = SmoothingMode.None;
 
-            // Crisp Notepad outline
-            using (Pen p = new Pen(Color.FromArgb(255, 215, 100), 1.4f))
+            using (Pen p = new Pen(Color.FromArgb(255, 215, 100), 1f))
             {
                 g.DrawRectangle(p, 6, 5, 13, 15);
                 g.DrawLine(p, 9, 9, 16, 9);
@@ -408,20 +402,19 @@ namespace ShadinKeyboard
         private void OnPaintLayoutButton(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // Pixel-aligned crisp mini keyboard
+            g.SmoothingMode = SmoothingMode.None;
 
-            // Mini keyboard outline
             Rectangle kbRect = new Rectangle(4, 6, 18, 13);
-            using (Pen borderPen = new Pen(Color.FromArgb(148, 226, 213), 1.4f))
+            using (Pen borderPen = new Pen(Color.FromArgb(148, 226, 213), 1f))
             {
                 g.DrawRectangle(borderPen, kbRect);
             }
 
-            // Mini keycaps
             using (SolidBrush keyBrush = new SolidBrush(Color.FromArgb(230, 245, 240)))
             {
                 for (int i = 0; i < 4; i++)
-                    g.FillRectangle(keyBrush, 6 + i * 4, 8, 2, 2);
+                    g.FillRectangle(keyBrush, 6 + i * 4, 9, 2, 2);
                 for (int i = 0; i < 4; i++)
                     g.FillRectangle(keyBrush, 6 + i * 4, 12, 2, 2);
                 g.FillRectangle(keyBrush, 8, 16, 10, 2);
@@ -431,7 +424,8 @@ namespace ShadinKeyboard
         private void OnPaintMinimizeButton(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             Rectangle r = new Rectangle(2, 2, 20, 20);
             using (LinearGradientBrush b = new LinearGradientBrush(r,
@@ -460,7 +454,8 @@ namespace ShadinKeyboard
         private void OnPaintCloseButton(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             Rectangle r = new Rectangle(2, 2, 20, 20);
             using (SolidBrush circleBrush = new SolidBrush(Color.FromArgb(65, 235, 64, 64)))
@@ -481,7 +476,8 @@ namespace ShadinKeyboard
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             Rectangle rect = new Rectangle(0, 0, this.Width, this.Height);
             using (LinearGradientBrush bg = new LinearGradientBrush(
@@ -492,11 +488,13 @@ namespace ShadinKeyboard
                 g.FillRectangle(bg, rect);
             }
 
-            // Sleek glowing capsule border
-            using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(0.8f, 0.8f, this.Width - 2.2f, this.Height - 2.2f), 19.5f))
-            using (Pen borderPen = new Pen(Color.FromArgb(75, 160, 150), 1.4f))
+            if (!dwmRounded)
             {
-                g.DrawPath(borderPen, borderPath);
+                using (GraphicsPath borderPath = GetRoundedRect(new RectangleF(0.8f, 0.8f, this.Width - 2.2f, this.Height - 2.2f), 9f))
+                using (Pen borderPen = new Pen(Color.FromArgb(75, 160, 150), 1.4f))
+                {
+                    g.DrawPath(borderPen, borderPath);
+                }
             }
         }
 
@@ -532,13 +530,50 @@ namespace ShadinKeyboard
                     if (fadeTimer != null) { fadeTimer.Stop(); fadeTimer.Dispose(); fadeTimer = null; }
                     return;
                 }
-                double next = this.Opacity + 0.14;
+                double next = this.Opacity + 0.12;
                 if (next >= 1.0)
                 {
                     this.Opacity = 1.0;
                     fadeTimer.Stop();
                     fadeTimer.Dispose();
                     fadeTimer = null;
+                }
+                else
+                {
+                    this.Opacity = next;
+                }
+            };
+            fadeTimer.Start();
+        }
+
+        public void HideWithFade()
+        {
+            if (this.IsDisposed || !this.Visible) return;
+            if (fadeTimer != null)
+            {
+                fadeTimer.Stop();
+                fadeTimer.Dispose();
+                fadeTimer = null;
+            }
+
+            fadeTimer = new Timer();
+            fadeTimer.Interval = 15;
+            fadeTimer.Tick += (s, e) =>
+            {
+                if (this.IsDisposed)
+                {
+                    if (fadeTimer != null) { fadeTimer.Stop(); fadeTimer.Dispose(); fadeTimer = null; }
+                    return;
+                }
+                double next = this.Opacity - 0.14;
+                if (next <= 0.0)
+                {
+                    this.Opacity = 0.0;
+                    fadeTimer.Stop();
+                    fadeTimer.Dispose();
+                    fadeTimer = null;
+                    this.Hide();
+                    this.Opacity = 1.0;
                 }
                 else
                 {
@@ -667,6 +702,15 @@ namespace ShadinKeyboard
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            dwmRounded = NativeInterop.ApplyCrispRoundedWindow(this.Handle, Color.FromArgb(72, 165, 150));
+            if (!dwmRounded)
+            {
+                using (GraphicsPath rgn = GetRoundedRect(new RectangleF(0, 0, this.Width, this.Height), 10f))
+                {
+                    this.Region = new Region(rgn);
+                }
+            }
+
             try
             {
                 NativeInterop.ChangeWindowMessageFilter(NativeInterop.WM_SHADIN_ACTIVATE, NativeInterop.MSGFLT_ADD);
