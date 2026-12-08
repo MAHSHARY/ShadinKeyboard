@@ -16,27 +16,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ensure WiX Toolset v3 is installed
+      - name: Setup WiX Toolset 3.14.1 portable binaries
         shell: pwsh
         run: |
-          $wixBin = (Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1)
-          if (-not $wixBin) {
-            choco install wixtoolset -y --no-progress
-            $wixBin = (Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1)
-          }
-          if ($wixBin) {
-            $wixRoot = Split-Path (Split-Path $wixBin.FullName -Parent) -Parent
-            "WIX=$wixRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            Write-Host "Using WiX at: $wixRoot"
-          } else {
-            Write-Error "WiX Toolset v3 candle.exe could not be found after install."
+          if (-not (Test-Path "tools\wix\candle.exe")) {
+            New-Item -ItemType Directory -Force -Path "tools\wix" | Out-Null
+            Invoke-WebRequest -Uri "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip" -OutFile "tools\wix314-binaries.zip"
+            Expand-Archive -Path "tools\wix314-binaries.zip" -DestinationPath "tools\wix" -Force
+            Remove-Item "tools\wix314-binaries.zip" -Force
           }
 
-      - name: Build ShadinKeyboard.exe and ShadinKeyboard_Setup.msi
+      - name: Build ShadinKeyboard.exe
         shell: cmd
-        run: |
-          call build.bat
-          call build_msi.bat
+        run: call build.bat
+
+      - name: Build ShadinKeyboard_Setup.msi
+        shell: cmd
+        run: call build_msi.bat
 
       - name: Stage unsigned artifacts
         shell: pwsh

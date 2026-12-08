@@ -16,7 +16,7 @@ if not exist "%CSC%" (
 echo Using compiler: %CSC%
 echo Compiling source files in src...
 
-"%CSC%" /nologo /target:winexe /optimize+ /platform:anycpu /win32icon:assets\app.ico /res:assets\bijoy_layout.jpg,ShadinKeyboard.bijoy_layout.jpg /res:assets\avro_layout.jpg,ShadinKeyboard.avro_layout.jpg /out:ShadinKeyboard.exe /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll src\*.cs
+"%CSC%" /nologo /codepage:65001 /target:winexe /optimize+ /platform:anycpu /win32icon:assets\app.ico /res:assets\bijoy_layout.jpg,ShadinKeyboard.bijoy_layout.jpg /res:assets\avro_layout.jpg,ShadinKeyboard.avro_layout.jpg /out:ShadinKeyboard.exe /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll src\*.cs
 
 if %ERRORLEVEL% EQU 0 (
     echo.
