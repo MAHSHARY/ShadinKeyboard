@@ -17,11 +17,20 @@ if not exist "ShadinKeyboard.exe" (
 
 set "WIX_DIR=tools\wix"
 if not exist "%WIX_DIR%\candle.exe" (
-    if exist "%WIX%bin\candle.exe" set "WIX_DIR=%WIX%bin"
+    if defined WIX if exist "%WIX%\bin\candle.exe" set "WIX_DIR=%WIX%\bin"
+    if defined WIX if exist "%WIX%bin\candle.exe" set "WIX_DIR=%WIX%bin"
 )
 if not exist "%WIX_DIR%\candle.exe" (
-    if exist "C:\Program Files (x86)\WiX Toolset v3.11\bin\candle.exe" set "WIX_DIR=C:\Program Files (x86)\WiX Toolset v3.11\bin"
+    for /d %%D in ("C:\Program Files (x86)\WiX Toolset v3*") do (
+        if exist "%%~D\bin\candle.exe" set "WIX_DIR=%%~D\bin"
+    )
 )
+if not exist "%WIX_DIR%\candle.exe" (
+    for %%I in (candle.exe) do (
+        if not "%%~$PATH:I"=="" set "WIX_DIR=%%~dp$PATH:I"
+    )
+)
+if "%WIX_DIR:~-1%"=="\" set "WIX_DIR=%WIX_DIR:~0,-1%"
 set "CANDLE=%WIX_DIR%\candle.exe"
 set "LIGHT=%WIX_DIR%\light.exe"
 
