@@ -24,7 +24,7 @@ namespace ShadinKeyboard
 
     public static class GitHubUpdater
     {
-        public const string CurrentVersion = "1.3.0";
+        public const string CurrentVersion = "1.3.1";
 
         // Default GitHub repository ("owner/repo"). Can also be changed from the Updater UI.
         public const string DefaultGitHubRepo = "MAHSHARY/ShadinKeyboard";
@@ -93,7 +93,13 @@ namespace ShadinKeyboard
         {
             try
             {
-                // 3072 = Tls12, 768 = Tls11 (numeric values work even when targeting .NET 4.0 headers)
+                // 12288 = Tls13, 3072 = Tls12, 768 = Tls11
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)12288 | (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
+                return;
+            }
+            catch { }
+            try
+            {
                 ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
             }
             catch { }
@@ -102,9 +108,28 @@ namespace ShadinKeyboard
         public static ReleaseInfo CheckForUpdate()
         {
             string repo = GetConfiguredRepo();
-            ReleaseInfo info = new ReleaseInfo();
             EnableTls12();
 
+            // 1. Try GitHub REST API first
+            ReleaseInfo apiInfo = CheckViaGitHubApi(repo);
+            if (apiInfo != null && string.IsNullOrEmpty(apiInfo.ErrorMessage))
+            {
+                return apiInfo;
+            }
+
+            // 2. Fallback to GitHub Web Releases (no 60 req/hr API IP rate limit!)
+            ReleaseInfo webInfo = CheckViaGitHubWeb(repo);
+            if (webInfo != null && string.IsNullOrEmpty(webInfo.ErrorMessage))
+            {
+                return webInfo;
+            }
+
+            return (apiInfo != null && !string.IsNullOrEmpty(apiInfo.ErrorMessage)) ? apiInfo : webInfo;
+        }
+
+        private static ReleaseInfo CheckViaGitHubApi(string repo)
+        {
+            ReleaseInfo info = new ReleaseInfo();
             string apiUrl = "https://api.github.com/repos/" + repo + "/releases/latest";
             try
             {
@@ -112,8 +137,8 @@ namespace ShadinKeyboard
                 req.Method = "GET";
                 req.UserAgent = "ShadinKeyboard-Updater/" + CurrentVersion;
                 req.Accept = "application/vnd.github.v3+json";
-                req.Timeout = 12000;
-                req.ReadWriteTimeout = 12000;
+                req.Timeout = 10000;
+                req.ReadWriteTimeout = 10000;
 
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream stream = resp.GetResponseStream())
@@ -128,17 +153,124 @@ namespace ShadinKeyboard
                 HttpWebResponse errResp = wex.Response as HttpWebResponse;
                 if (errResp != null && errResp.StatusCode == HttpStatusCode.NotFound)
                 {
-                    info.ErrorMessage = "GitHub-এ কোনো রিলিজ পাওয়া যায়নি (404)। নিশ্চিত করুন '" + repo + "' পাবলিক আছে এবং কমপক্ষে একটি Release পাবলিশ করা হয়েছে।";
+                    info.ErrorMessage = "GitHub-এ কোনো রিলিজ পাওয়া যায়নি (404)।";
                 }
                 else
                 {
-                    info.ErrorMessage = "আপডেট সার্ভারের সাথে সংযোগ করা যায়নি: " + wex.Message;
+                    info.ErrorMessage = "API সংযোগ ত্রুটি: " + wex.Message;
                 }
                 return info;
             }
             catch (Exception ex)
             {
                 info.ErrorMessage = "আপডেট চেক করতে সমস্যা হয়েছে: " + ex.Message;
+                return info;
+            }
+        }
+
+        public static ReleaseInfo CheckViaGitHubWeb(string repo)
+        {
+            ReleaseInfo info = new ReleaseInfo();
+            try
+            {
+                string latestUrl = "https://github.com/" + repo + "/releases/latest";
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(latestUrl);
+                req.Method = "GET";
+                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ShadinKeyboard/" + CurrentVersion;
+                req.AllowAutoRedirect = true;
+                req.Timeout = 12000;
+                req.ReadWriteTimeout = 12000;
+
+                string finalUrl;
+                string tagPageHtml;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream stream = resp.GetResponseStream())
+                using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    finalUrl = resp.ResponseUri != null ? resp.ResponseUri.AbsoluteUri : string.Empty;
+                    tagPageHtml = reader.ReadToEnd();
+                }
+
+                int tagIdx = finalUrl.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+                if (tagIdx < 0)
+                {
+                    info.ErrorMessage = "কোনো রিলিজ ভার্সন পাওয়া যায়নি।";
+                    return info;
+                }
+
+                string tag = finalUrl.Substring(tagIdx + "/releases/tag/".Length).Split('?', '#')[0].Trim();
+                info.TagName = tag;
+                info.Title = "Shadin Keyboard " + tag;
+                info.HtmlUrl = finalUrl;
+                info.VersionString = NormalizeVersionString(tag);
+
+                // Extract Release Notes from markdown-body if present
+                Match bodyMatch = Regex.Match(tagPageHtml, "<div[^>]*class=\"[^\"]*markdown-body[^\"]*\"[^>]*>([\\s\\S]*?)</div>", RegexOptions.IgnoreCase);
+                if (bodyMatch.Success)
+                {
+                    string rawHtml = Regex.Replace(bodyMatch.Groups[1].Value, "<br\\s*/?>|</p>|</li>", "\r\n", RegexOptions.IgnoreCase);
+                    string plain = Regex.Replace(rawHtml, "<[^>]+>", " ");
+                    plain = plain.Replace("&amp;", "&").Replace("&lt;", "<").Replace("&gt;", ">").Replace("&quot;", "\"").Replace("&#39;", "'").Replace("&nbsp;", " ");
+                    plain = Regex.Replace(plain, "[ \\t]+", " ").Trim();
+                    info.ReleaseNotes = plain;
+                }
+                if (string.IsNullOrWhiteSpace(info.ReleaseNotes))
+                {
+                    info.ReleaseNotes = "নতুন ভার্সন " + tag + " ডাউনলোড ও ইনস্টলের জন্য প্রস্তুত।";
+                }
+
+                // Fetch expanded_assets fragment for exact .msi / .exe asset links
+                string assetsUrl = "https://github.com/" + repo + "/releases/expanded_assets/" + Uri.EscapeDataString(tag);
+                HttpWebRequest aReq = (HttpWebRequest)WebRequest.Create(assetsUrl);
+                aReq.Method = "GET";
+                aReq.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ShadinKeyboard/" + CurrentVersion;
+                aReq.Timeout = 12000;
+
+                string assetsHtml;
+                using (HttpWebResponse aResp = (HttpWebResponse)aReq.GetResponse())
+                using (Stream aStream = aResp.GetResponseStream())
+                using (StreamReader aReader = new StreamReader(aStream, Encoding.UTF8))
+                {
+                    assetsHtml = aReader.ReadToEnd();
+                }
+
+                string escapedRepo = Regex.Escape(repo);
+                MatchCollection hrefs = Regex.Matches(assetsHtml, "href=\"(/" + escapedRepo + "/releases/download/[^\"]+)\"", RegexOptions.IgnoreCase);
+                string exeUrl = null;
+                string exeName = null;
+
+                foreach (Match m in hrefs)
+                {
+                    string relPath = m.Groups[1].Value;
+                    string fullUrl = "https://github.com" + relPath;
+                    string fileName = Path.GetFileName(relPath.Split('?')[0]);
+                    if (fileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+                    {
+                        info.DownloadUrl = fullUrl;
+                        info.AssetName = fileName;
+                        info.IsMsi = true;
+                        break;
+                    }
+                    if (exeUrl == null && fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        exeUrl = fullUrl;
+                        exeName = fileName;
+                    }
+                }
+
+                if (string.IsNullOrEmpty(info.DownloadUrl) && !string.IsNullOrEmpty(exeUrl))
+                {
+                    info.DownloadUrl = exeUrl;
+                    info.AssetName = exeName;
+                    info.IsMsi = false;
+                }
+
+                info.IsUpdateAvailable = IsNewerVersion(CurrentVersion, info.VersionString);
+                return info;
+            }
+            catch (Exception ex)
+            {
+                info.ErrorMessage = "ওয়েব রিলিজ চেক ত্রুটি: " + ex.Message;
                 return info;
             }
         }
