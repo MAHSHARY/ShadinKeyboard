@@ -158,7 +158,7 @@ namespace ShadinKeyboard
             hook.ModeChanged += OnModeChanged;
             hook.Install();
 
-            UpdateTrayCheckmarks(engine.CurrentMode);
+            OnModeChanged(engine.CurrentMode);
 
             // Attach right-click menu on the floating bar
             barForm.ContextMenuStrip = contextMenu;

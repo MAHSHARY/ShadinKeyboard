@@ -53,7 +53,7 @@ namespace ShadinKeyboard
 
         public LayoutEngine()
         {
-            CurrentMode = LayoutMode.BijoyUnicode;
+            CurrentMode = LayoutMode.English;
             InitUnicodeKeys();
             InitClassicKeys();
             InitUnicodeJuks();
