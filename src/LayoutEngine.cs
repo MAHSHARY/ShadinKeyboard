@@ -303,18 +303,50 @@ namespace ShadinKeyboard
                     return true;
                 }
 
-                if (pendingPreVowel != '\0' && IsBengaliConsonant(mappedChar))
+                if (IsBengaliConsonant(mappedChar))
                 {
-                    char pv = pendingPreVowel;
-                    pendingPreVowel = '\0';
+                    if (pendingPreVowel != '\0')
+                    {
+                        char pv = pendingPreVowel;
+                        pendingPreVowel = '\0';
 
-                    string reordered = mappedChar + pv;
-                    
-                    if (rollingQueue.Length > 0)
-                        rollingQueue.Remove(rollingQueue.Length - 1, 1);
-                    AppendToQueue(reordered);
+                        string reordered = mappedChar + pv;
 
-                    sendReplacement(reordered, 1);
+                        if (rollingQueue.Length > 0)
+                            rollingQueue.Remove(rollingQueue.Length - 1, 1);
+                        AppendToQueue(reordered);
+
+                        sendReplacement(reordered, 1);
+                        return true;
+                    }
+
+                    // Conjunct with preceding pre-vowel (e.g. 'ি'+'ন'+'্'+'ত' -> 'ন্তি', 'ি'+'ষ'+'্'+'ট' -> 'ষ্টি')
+                    if (rollingQueue.Length >= 2 &&
+                        rollingQueue[rollingQueue.Length - 1] == '্' &&
+                        IsPreVowel(rollingQueue[rollingQueue.Length - 2]))
+                    {
+                        char pv = rollingQueue[rollingQueue.Length - 2];
+                        rollingQueue.Remove(rollingQueue.Length - 2, 2);
+
+                        string replacement = "্" + mappedChar + pv;
+                        AppendToQueue(replacement);
+                        sendReplacement(replacement, 2);
+                        return true;
+                    }
+                }
+
+                // R-fola ('্র') or J-fola ('্য') right after Consonant+PreVowel (e.g. 'ে'+'প'+'্র' -> 'প্রে', 'ি'+'প'+'্র' -> 'প্রি')
+                if ((mappedChar == "্র" || mappedChar == "্য") &&
+                    pendingPreVowel == '\0' &&
+                    rollingQueue.Length >= 2 &&
+                    IsPreVowel(rollingQueue[rollingQueue.Length - 1]))
+                {
+                    char pv = rollingQueue[rollingQueue.Length - 1];
+                    rollingQueue.Remove(rollingQueue.Length - 1, 1);
+
+                    string replacement = mappedChar + pv;
+                    AppendToQueue(replacement);
+                    sendReplacement(replacement, 1);
                     return true;
                 }
 
@@ -365,6 +397,11 @@ namespace ShadinKeyboard
             rollingQueue.Clear();
             pendingPreVowel = '\0';
             avroEngine.Clear();
+        }
+
+        private static bool IsPreVowel(char c)
+        {
+            return c == 'ি' || c == 'ে' || c == 'ৈ';
         }
 
         private static bool IsBengaliConsonant(string s)

@@ -210,25 +210,14 @@ namespace ShadinKeyboard
         {
             if (string.IsNullOrEmpty(ansiText)) return string.Empty;
 
-            StringBuilder sb = new StringBuilder(ansiText);
+            string text = ansiText;
+            const string ansiAtom = @"(?:[^\s\da-zA-Z\<\>\;\|\&†‡‰ˆw©vVŠ‹]+|[A-Za-z`_~](?:&[A-Za-z`_~])+|[A-Za-z`_~])[ª«¨]*";
 
-            string pattern = @"([‡†])([^\s\da-zA-Z\<\>\;\|\&]+|[A-Za-z`_~][&][A-Za-z`_~]|[A-Za-z`_~])([vV])";
-            string text = Regex.Replace(sb.ToString(), pattern, "$2ো");
-
-            pattern = @"([‡†])([^\s\da-zA-Z\<\>\;\|\&]+|[A-Za-z`_~][&][A-Za-z`_~]|[A-Za-z`_~])([Š‹])";
-            text = Regex.Replace(text, pattern, "$2ৌ");
-
-            pattern = @"([w])([^\s\da-zA-Z\<\>\;\|\&]+|[A-Za-z`_~][&][A-Za-z`_~]|[A-Za-z`_~])";
-            text = Regex.Replace(text, pattern, "$2ি");
-
-            pattern = @"([‡†])([^\s\da-zA-Z\<\>\;\|\&]+|[A-Za-z`_~][&][A-Za-z`_~]|[A-Za-z`_~])";
-            text = Regex.Replace(text, pattern, "$2ে");
-
-            pattern = @"([‰ˆ])([^\s\da-zA-Z\<\>\;\|\&]+|[A-Za-z`_~][&][A-Za-z`_~]|[A-Za-z`_~])";
-            text = Regex.Replace(text, pattern, "$2ৈ");
-
-            pattern = @"([A-Za-z`_~]|[\u0980-\u09FF])(©)";
-            text = Regex.Replace(text, pattern, "র্$1");
+            text = Regex.Replace(text, @"([‡†])(" + ansiAtom + @")([vV])", "$2ো");
+            text = Regex.Replace(text, @"([‡†])(" + ansiAtom + @")([Š‹])", "$2ৌ");
+            text = Regex.Replace(text, @"([w])(" + ansiAtom + @")", "$2ি");
+            text = Regex.Replace(text, @"([‡†])(" + ansiAtom + @")", "$2ে");
+            text = Regex.Replace(text, @"([‰ˆ])(" + ansiAtom + @")", "$2ৈ");
 
             var sortedKeys = new List<string>(AnsiToUniMap.Keys);
             sortedKeys.Sort((a, b) => b.Length.CompareTo(a.Length));
@@ -241,6 +230,9 @@ namespace ShadinKeyboard
                 }
             }
 
+            // Reorder Reph ('©' mapped to 'র্') placed after a Bengali consonant/conjunct + optional vowel sign
+            text = Regex.Replace(text, @"((?:[\u0995-\u09B9\u09DC-\u09DF\u09CE]\u09CD)*[\u0995-\u09B9\u09DC-\u09DF\u09CE][\u09BE\u09BF\u09C0\u09C1\u09C2\u09C3\u09C7\u09C8\u09CB\u09CC]*)(র্|©)", "র্$1");
+
             return text;
         }
 
@@ -249,14 +241,17 @@ namespace ShadinKeyboard
             if (string.IsNullOrEmpty(unicodeText)) return string.Empty;
 
             string text = unicodeText;
+            const string cluster = @"((?:[\u0995-\u09B9\u09DC-\u09DF\u09CE]\u09CD)+[\u0995-\u09B9\u09DC-\u09DF\u09CE]|[\u0985-\u09B9\u09DC-\u09DF\u09CE])";
 
-            text = Regex.Replace(text, @"([\u0985-\u09B9]|[\u09DC-\u09DF])(ো)", "†$1v");
-            text = Regex.Replace(text, @"([\u0985-\u09B9]|[\u09DC-\u09DF])(ৌ)", "†$1Š");
-            text = Regex.Replace(text, @"([\u0985-\u09B9]|[\u09DC-\u09DF])(ে)", "†$1");
-            text = Regex.Replace(text, @"([\u0985-\u09B9]|[\u09DC-\u09DF])(ৈ)", "‰$1");
-            text = Regex.Replace(text, @"([\u0985-\u09B9]|[\u09DC-\u09DF])(ি)", "w$1");
+            // Move standalone Reph ('র্', not preceded by virama) after its target consonant/conjunct as '©'
+            text = Regex.Replace(text, @"(?<!\u09CD)র্" + cluster, "$1©");
 
-            text = Regex.Replace(text, @"র্([\u0985-\u09B9]|[\u09DC-\u09DF])", "$1©");
+            // Move two-part & pre-base vowel signs across full consonant clusters (preserving any trailing '©')
+            text = Regex.Replace(text, cluster + @"(©?)(ো)", "†$1$2v");
+            text = Regex.Replace(text, cluster + @"(©?)(ৌ)", "†$1$2Š");
+            text = Regex.Replace(text, cluster + @"(©?)(ে)", "†$1$2");
+            text = Regex.Replace(text, cluster + @"(©?)(ৈ)", "‰$1$2");
+            text = Regex.Replace(text, cluster + @"(©?)(ি)", "w$1$2");
 
             var sortedKeys = new List<string>(UniToAnsiMap.Keys);
             sortedKeys.Sort((a, b) => b.Length.CompareTo(a.Length));

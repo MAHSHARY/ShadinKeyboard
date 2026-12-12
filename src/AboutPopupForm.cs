@@ -413,7 +413,7 @@ namespace ShadinKeyboard
                 using (Font verFont = new Font("Segoe UI", 11f, FontStyle.Bold))
                 using (SolidBrush verBrush = new SolidBrush(Color.FromArgb(255, 215, 0)))
                 {
-                    g.DrawString("Version 1.3.4", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
+                    g.DrawString("Version 1.3.5", verFont, verBrush, new RectangleF(0, 185, w, 22), sfCenter);
                 }
 
                 using (Font yearFont = new Font("Segoe UI", 10.5f, FontStyle.Regular))

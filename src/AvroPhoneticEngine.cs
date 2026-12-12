@@ -371,13 +371,13 @@ namespace ShadinKeyboard
                 return false;
             }
 
-            char ch = VkToAsciiChar(vkCode, isShift, isCaps);
-            if (ch == '\0')
+            if (IsModifierOrLockKey(vkCode))
             {
                 return false;
             }
 
-            if (ch == ' ')
+            char ch = VkToAsciiChar(vkCode, isShift, isCaps);
+            if (ch == '\0' || ch == ' ')
             {
                 Clear();
                 return false;
@@ -414,6 +414,16 @@ namespace ShadinKeyboard
 
             lastOutput = newOutput;
             sendReplacement(toSend, backspaces);
+        }
+
+        private static bool IsModifierOrLockKey(uint vkCode)
+        {
+            return vkCode == 0x10 || vkCode == 0xA0 || vkCode == 0xA1 || // Shift
+                   vkCode == 0x11 || vkCode == 0xA2 || vkCode == 0xA3 || // Ctrl
+                   vkCode == 0x12 || vkCode == 0xA4 || vkCode == 0xA5 || // Alt
+                   vkCode == 0x5B || vkCode == 0x5C ||                   // Win
+                   vkCode == 0x14 || vkCode == 0x90 || vkCode == 0x91 || // Caps/Num/Scroll Lock
+                   vkCode == 0x13 || vkCode == 0x2C;                     // Pause / PrintScreen
         }
 
         private static bool IsAvroChar(char ch)

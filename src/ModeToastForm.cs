@@ -91,7 +91,7 @@ namespace ShadinKeyboard
             }
 
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            this.Location = new Point((wa.Width - this.Width) / 2, wa.Top + 56);
+            this.Location = new Point(wa.Left + (wa.Width - this.Width) / 2, wa.Top + 56);
 
             phase = 0;
             holdTicks = 0;

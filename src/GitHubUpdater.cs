@@ -24,7 +24,7 @@ namespace ShadinKeyboard
 
     public static class GitHubUpdater
     {
-        public const string CurrentVersion = "1.3.4";
+        public const string CurrentVersion = "1.3.5";
 
         // Default GitHub repository ("owner/repo"). Can also be changed from the Updater UI.
         public const string DefaultGitHubRepo = "MAHSHARY/ShadinKeyboard";
@@ -408,21 +408,34 @@ namespace ShadinKeyboard
 
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (Stream input = resp.GetResponseStream())
-            using (FileStream output = new FileStream(destPath, FileMode.Create, FileAccess.Write))
             {
-                long total = resp.ContentLength;
-                byte[] buf = new byte[16384];
-                long downloaded = 0;
-                int read;
-                while ((read = input.Read(buf, 0, buf.Length)) > 0)
+                FileStream output = null;
+                try
                 {
-                    output.Write(buf, 0, read);
-                    downloaded += read;
-                    if (total > 0 && onProgress != null)
+                    output = new FileStream(destPath, FileMode.Create, FileAccess.Write);
+                }
+                catch (IOException)
+                {
+                    // Existing temp file may be held open by an earlier installer/AV scan; use a unique path.
+                    destPath = Path.Combine(Path.GetTempPath(), "ShadinKeyboard_" + Guid.NewGuid().ToString("N").Substring(0, 6) + "_" + safeName);
+                    output = new FileStream(destPath, FileMode.Create, FileAccess.Write);
+                }
+                using (output)
+                {
+                    long total = resp.ContentLength;
+                    byte[] buf = new byte[16384];
+                    long downloaded = 0;
+                    int read;
+                    while ((read = input.Read(buf, 0, buf.Length)) > 0)
                     {
-                        int pct = (int)((downloaded * 100L) / total);
-                        if (pct > 100) pct = 100;
-                        onProgress(pct);
+                        output.Write(buf, 0, read);
+                        downloaded += read;
+                        if (total > 0 && onProgress != null)
+                        {
+                            int pct = (int)((downloaded * 100L) / total);
+                            if (pct > 100) pct = 100;
+                            onProgress(pct);
+                        }
                     }
                 }
             }
